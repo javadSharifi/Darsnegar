@@ -735,22 +735,20 @@ export function LessonWorkspace({
                           <span>ویرایش</span>
                         </button>
 
-                        {lessons.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPendingDelete({
-                                kind: 'lesson',
-                                lesson,
-                                returnToList: false,
-                              })
-                            }
-                            aria-label={`حذف ${lesson.title}`}
-                            className="btn-secondary-glass inline-flex items-center justify-center rounded-xl p-2 text-[var(--danger)] cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingDelete({
+                              kind: 'lesson',
+                              lesson,
+                              returnToList: false,
+                            })
+                          }
+                          aria-label={`حذف ${lesson.title}`}
+                          className="btn-secondary-glass inline-flex items-center justify-center rounded-xl p-2 text-[var(--danger)] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
                   </article>
@@ -837,22 +835,20 @@ export function LessonWorkspace({
             <span>ویرایش درس</span>
           </button>
 
-          {lessons.length > 1 && (
-            <button
-              type="button"
-              onClick={() =>
-                setPendingDelete({
-                  kind: 'lesson',
-                  lesson: activeLesson,
-                  returnToList: true,
-                })
-              }
-              aria-label={`حذف درس ${activeLesson.title}`}
-              className="btn-secondary-glass inline-flex items-center justify-center rounded-full p-2.5 text-[var(--danger)] cursor-pointer"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() =>
+              setPendingDelete({
+                kind: 'lesson',
+                lesson: activeLesson,
+                returnToList: true,
+              })
+            }
+            aria-label={`حذف درس ${activeLesson.title}`}
+            className="btn-secondary-glass inline-flex items-center justify-center rounded-full p-2.5 text-[var(--danger)] cursor-pointer"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
         </div>
       </div>
 

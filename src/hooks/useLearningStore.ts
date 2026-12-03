@@ -181,6 +181,8 @@ export function useLearningStore() {
   useEffect(() => {
     if (lessons.length > 0 && !lessons.some((l) => l.id === activeLessonId)) {
       setActiveLessonId(lessons[0].id);
+    } else if (lessons.length === 0 && activeLessonId) {
+      setActiveLessonId('');
     }
   }, [lessons, activeLessonId]);
 

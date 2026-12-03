@@ -242,15 +242,16 @@ export async function upsertSingleLesson(
 }
 
 export async function softDeleteLesson(db: D1Database, userId: string, lessonId: string) {
-  const deletedAt = Date.now();
-  await db
+  const now = Date.now();
+  const row = await db
     .prepare(
       `INSERT INTO user_lessons (user_id, id, data_json, updated_at, deleted_at)
        VALUES (?, ?, '{}', 0, ?)
        ON CONFLICT(user_id, id) DO UPDATE SET
-         deleted_at = excluded.deleted_at`
+         deleted_at = MAX(excluded.deleted_at, user_lessons.updated_at)
+       RETURNING deleted_at`
     )
-    .bind(userId, lessonId, deletedAt)
-    .run();
-  return { success: true, deletedAt };
+    .bind(userId, lessonId, now)
+    .first<{ deleted_at: number }>();
+  return { success: true, deletedAt: row?.deleted_at ?? now };
 }
