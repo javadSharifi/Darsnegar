@@ -23,9 +23,11 @@ import type {
   QuestionType,
 } from '../types/learning';
 import {
+  MAX_IMPORT_JSON_BYTES,
   SAMPLE_LESSON_JSON,
   SAMPLE_QUESTIONS_JSON,
   buildLessonFromChapters,
+  formatBytesPersian,
   getOptionLetter,
   getQuestionType,
   parseFormattedPersianQuestions,
@@ -47,7 +49,7 @@ interface LessonBuilderProps {
   initialTargetChapterId?: string;
   onSaveLesson: (lesson: Lesson, isEdit: boolean) => void;
   onSelectLessonForEdit: (lesson: Lesson) => void;
-  onImportLessons: (lessons: Lesson[]) => void;
+  onImportLessons: (lessons: Lesson[], warnings?: string[]) => void;
   onAddQuickQuestion: (lessonId: string, question: LessonQuestion) => void;
   onCancelEdit: () => void;
 }
@@ -170,6 +172,7 @@ export function LessonBuilder({
   const [rawImportText, setRawImportText] = useState('');
   const [jsonImportText, setJsonImportText] = useState('');
   const [importError, setImportError] = useState('');
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [copiedJsonSample, setCopiedJsonSample] = useState<'questions' | 'lesson' | null>(null);
 
   const handleCopyJsonSample = async (sampleText: string, scope: 'questions' | 'lesson') => {
@@ -517,10 +520,12 @@ export function LessonBuilder({
         });
       }
 
+      const existingChapter = editingLesson?.chapters?.find((c) => c.id === ch.id);
       validatedChapters.push({
         id: ch.id,
         title: chTitle,
         summary: chSummary || chContent.slice(0, 180),
+        keyPoints: existingChapter?.keyPoints,
         content: chContent || chSummary,
         questions: validatedQuestions,
       });
@@ -533,8 +538,13 @@ export function LessonBuilder({
       category: cleanCategory,
       level: editingLesson?.level ?? 'mid',
       courseOverview,
+      coverImage: editingLesson?.coverImage,
+      tags: editingLesson?.tags,
+      source: editingLesson?.source,
+      keyPoints: editingLesson?.keyPoints,
       chapters: validatedChapters,
       classNotes: editingLesson?.classNotes,
+      highlights: editingLesson?.highlights,
       createdAt: editingLesson ? editingLesson.createdAt : now,
       updatedAt: now,
       isCustom: editingLesson ? editingLesson.isCustom : true,
@@ -678,6 +688,7 @@ export function LessonBuilder({
 
   const handleImportJsonSubmit = () => {
     setImportError('');
+    setImportWarnings([]);
     setSuccessMessage('');
     if (!jsonImportText.trim()) {
       setImportError('لطفاً متن JSON را وارد کنید یا یک فایل .json انتخاب نمایید.');
@@ -687,24 +698,39 @@ export function LessonBuilder({
     const result = parseImportedLessonJson(jsonImportText, 'روانشناسی کودک');
     if (result.ok === false) {
       setImportError(result.error);
+      if (result.warnings && result.warnings.length > 0) {
+        setImportWarnings(result.warnings);
+      }
       return;
     }
 
-    onImportLessons(result.lessons);
+    onImportLessons(result.lessons, result.warnings);
     setJsonImportText('');
+    setImportWarnings(result.warnings);
     setSuccessMessage(
-      `${toPersianDigits(result.lessons.length)} درس با موفقیت وارد فهرست درس‌ها شد.`
+      result.warnings.length > 0
+        ? `${toPersianDigits(result.lessons.length)} درس با ${toPersianDigits(result.warnings.length)} هشدار وارد فهرست درس‌ها شد.`
+        : `${toPersianDigits(result.lessons.length)} درس با موفقیت وارد فهرست درس‌ها شد.`
     );
   };
 
   const handleJsonFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_IMPORT_JSON_BYTES) {
+      setImportError(
+        `حجم فایل انتخاب‌شده (${formatBytesPersian(file.size)}) بیش از سقف مجاز ${formatBytesPersian(MAX_IMPORT_JSON_BYTES)} است. لطفاً عکس‌های بزرگ را با URL اینترنتی جایگزین کنید.`
+      );
+      setImportWarnings([]);
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const text = typeof reader.result === 'string' ? reader.result : '';
       setJsonImportText(text);
       setImportError('');
+      setImportWarnings([]);
     };
     reader.readAsText(file, 'utf-8');
     e.target.value = '';
@@ -1750,6 +1776,23 @@ export function LessonBuilder({
                 <p role="alert" className="rounded-xl bg-[var(--danger-tint)] px-4 py-2.5 text-xs font-semibold text-[var(--danger)]">
                   {importError}
                 </p>
+              )}
+
+              {importWarnings.length > 0 && (
+                <div
+                  role="status"
+                  data-testid="json-import-warnings"
+                  className="rounded-xl border border-[var(--peach)]/30 bg-[var(--peach-tint)] px-4 py-3 text-xs text-[var(--peach-ink)] space-y-1.5"
+                >
+                  <p className="font-bold">
+                    گزارش و هشدارهای ورود ({toPersianDigits(importWarnings.length)} مورد):
+                  </p>
+                  <ul className="list-disc pr-4 space-y-1 leading-6">
+                    {importWarnings.map((warn, idx) => (
+                      <li key={idx}>{warn}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
 
               <div className="flex justify-end">

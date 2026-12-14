@@ -40,6 +40,7 @@ import {
   formatLessonForClipboard,
   getLessonMasteryStats,
   parseMarkdownFileToLessonParts,
+  sanitizeImageSrc,
   toPersianDigits,
 } from '../utils/studyEngine';
 import { LessonContentRenderer } from './LessonContentRenderer';
@@ -903,6 +904,18 @@ export function LessonWorkspace({
           <h1 className="text-xl sm:text-[26px] font-extrabold text-[var(--ink-strong)] leading-snug">
             {activeLesson.title}
           </h1>
+          {(activeLesson.source || (activeLesson.tags && activeLesson.tags.length > 0)) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
+              {activeLesson.source && (
+                <span>منبع: {activeLesson.source}</span>
+              )}
+              {activeLesson.tags && activeLesson.tags.length > 0 && (
+                <span className="text-[var(--purple-ink)]">
+                  {activeLesson.tags.map((t) => `#${t}`).join(' · ')}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Optional Chapter Switcher */}
@@ -1067,6 +1080,24 @@ export function LessonWorkspace({
           {/* Main Reading Sheet */}
           <article className="glass-card-strong p-6 sm:p-9 space-y-9">
             <div className="max-w-[72ch] mx-auto space-y-5">
+              {(() => {
+                const safeCover = activeLesson.coverImage
+                  ? sanitizeImageSrc(activeLesson.coverImage)
+                  : null;
+                if (!safeCover || activeChapter) return null;
+                return (
+                  <figure dir="rtl" className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--sunk)]">
+                    <img
+                      src={safeCover}
+                      alt={activeLesson.title}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="block w-full max-h-72 object-cover"
+                    />
+                  </figure>
+                );
+              })()}
+
               {activeChapter && (
                 <div className="rounded-2xl bg-[var(--blue-tint)] px-4 py-2.5 text-sm font-bold text-[var(--blue-ink)]">
                   {activeChapter.title}
@@ -1442,10 +1473,31 @@ export function LessonWorkspace({
               </div>
             )}
 
-            {activeLesson.keyPoints.length > 0 && !hasMultipleChapters && (
+            {activeChapter?.keyPoints && activeChapter.keyPoints.length > 0 && (
               <div className="space-y-3">
                 <h3 className="text-base font-bold text-[var(--ink-strong)]">
-                  مرور نکات کلیدی ({toPersianDigits(activeLesson.keyPoints.length)} مورد)
+                  نکات کلیدی {activeChapter.title} ({toPersianDigits(activeChapter.keyPoints.length)} مورد)
+                </h3>
+                <ul className="space-y-2.5">
+                  {activeChapter.keyPoints.map((point, index) => (
+                    <li
+                      key={index}
+                      className="flex items-start gap-3 rounded-2xl bg-[var(--sunk)] px-4 py-3 text-sm leading-7 text-[var(--ink)]"
+                    >
+                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--blue-tint)] text-xs font-bold text-[var(--blue-ink)] tabular-nums">
+                        {toPersianDigits(index + 1)}
+                      </span>
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {activeLesson.keyPoints.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-base font-bold text-[var(--ink-strong)]">
+                  مرور نکات کلیدی درس ({toPersianDigits(activeLesson.keyPoints.length)} مورد)
                 </h3>
                 <ul className="space-y-2.5">
                   {activeLesson.keyPoints.map((point, index) => (

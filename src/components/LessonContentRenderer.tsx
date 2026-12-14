@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { createPortal } from 'react-dom';
 import { Check, Copy, Highlighter, Trash2 } from 'lucide-react';
 import type { FontSizePreference, HighlightColor, TextHighlight } from '../types/learning';
-import { parseLessonContent } from '../utils/studyEngine';
+import { parseInlineSegments, parseLessonContent } from '../utils/studyEngine';
 
 interface LessonContentRendererProps {
   content: string;
@@ -41,32 +41,6 @@ const HIGHLIGHT_SWATCHES: { color: HighlightColor; label: string; dotClass: stri
   { color: 'pink', label: 'هایلایت صورتی', dotClass: 'bg-pink-400' },
 ];
 
-interface InlineSegment {
-  visible: string;
-  bold: boolean;
-  start: number;
-  end: number;
-}
-
-function splitInlineSegments(text: string): { segments: InlineSegment[]; visibleText: string } {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  const segments: InlineSegment[] = [];
-  let cursor = 0;
-  let visibleText = '';
-
-  for (const part of parts) {
-    if (!part) continue;
-    const isBold = part.startsWith('**') && part.endsWith('**') && part.length > 4;
-    const visible = isBold ? part.slice(2, -2) : part;
-    const start = cursor;
-    const end = cursor + visible.length;
-    segments.push({ visible, bold: isBold, start, end });
-    cursor = end;
-    visibleText += visible;
-  }
-
-  return { segments, visibleText };
-}
 
 function resolveBlockHighlights(
   visibleText: string,
@@ -115,7 +89,7 @@ function renderInlineFormatting(
   rawHighlights: TextHighlight[],
   onClickHighlight?: (hl: TextHighlight, rect: DOMRect) => void
 ) {
-  const { segments, visibleText } = splitInlineSegments(text);
+  const { segments, visibleText } = parseInlineSegments(text);
   const blockHighlights = resolveBlockHighlights(visibleText, rawHighlights);
 
   return segments.map((seg, segIdx) => {
@@ -155,6 +129,7 @@ function renderInlineFormatting(
                     if (!onClickHighlight) return;
                     const sel = window.getSelection();
                     if (sel && !sel.isCollapsed) return;
+                    e.preventDefault();
                     e.stopPropagation();
                     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                     onClickHighlight(hl, rect);
@@ -178,6 +153,28 @@ function renderInlineFormatting(
 
             return nodes;
           })();
+
+    if (seg.href) {
+      return (
+        <a
+          key={segIdx}
+          href={seg.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => {
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed) {
+              e.preventDefault();
+            }
+          }}
+          className={`inline text-[var(--blue-ink)] underline decoration-[var(--blue)]/55 underline-offset-4 hover:text-[var(--blue)] hover:decoration-[var(--blue)] transition-colors select-text ${
+            seg.bold ? 'font-bold' : 'font-medium'
+          }`}
+        >
+          {children}
+        </a>
+      );
+    }
 
     if (seg.bold) {
       return (
@@ -577,6 +574,92 @@ export function LessonContentRenderer({
                 canHighlight ? handleClickExistingMark : undefined
               )}
             </blockquote>
+          );
+        }
+
+        if (block.type === 'image' && block.src) {
+          return (
+            <figure key={index} dir="rtl" className="my-5 space-y-2 text-right">
+              <img
+                src={block.src}
+                alt={block.alt || 'تصویر درس'}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="block max-w-full h-auto rounded-2xl border border-[var(--line)] bg-[var(--sunk)] shadow-sm"
+              />
+              {block.alt && (
+                <figcaption className="text-xs text-[var(--muted)] leading-6 text-right px-1">
+                  {block.alt}
+                </figcaption>
+              )}
+            </figure>
+          );
+        }
+
+        if (block.type === 'table' && block.headers && block.headers.length > 0) {
+          const colCount = block.headers.length;
+          return (
+            <div
+              key={index}
+              dir="rtl"
+              className="my-4 w-full overflow-x-auto rounded-2xl border border-[var(--line-2)] bg-[var(--glass)]"
+            >
+              <table className="w-full min-w-[420px] border-collapse text-right text-xs sm:text-sm select-text">
+                <thead>
+                  <tr className="border-b border-[var(--line-2)] bg-[var(--sunk)]">
+                    {block.headers.map((headerCell, colIdx) => {
+                      const hlForCell = scopedHighlights.filter(
+                        (h) => h.blockIndex === index && h.itemIndex === colIdx
+                      );
+                      return (
+                        <th
+                          key={colIdx}
+                          scope="col"
+                          data-hl-block={index}
+                          data-hl-item={colIdx}
+                          className="px-3.5 py-2.5 font-bold text-[var(--ink-strong)] border-l border-[var(--line)] last:border-l-0 align-top"
+                        >
+                          {renderInlineFormatting(
+                            headerCell,
+                            hlForCell,
+                            canHighlight ? handleClickExistingMark : undefined
+                          )}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--line)]">
+                  {(block.rows ?? []).map((row, rowIdx) => (
+                    <tr
+                      key={rowIdx}
+                      className="transition-colors hover:bg-[var(--sunk)]/60"
+                    >
+                      {row.map((cell, colIdx) => {
+                        const cellItemIdx = colCount + rowIdx * colCount + colIdx;
+                        const hlForCell = scopedHighlights.filter(
+                          (h) => h.blockIndex === index && h.itemIndex === cellItemIdx
+                        );
+                        return (
+                          <td
+                            key={colIdx}
+                            data-hl-block={index}
+                            data-hl-item={cellItemIdx}
+                            className="px-3.5 py-2.5 text-[var(--ink-2)] leading-7 border-l border-[var(--line)] last:border-l-0 align-top"
+                          >
+                            {renderInlineFormatting(
+                              cell,
+                              hlForCell,
+                              canHighlight ? handleClickExistingMark : undefined
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           );
         }
 

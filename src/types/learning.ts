@@ -30,6 +30,7 @@ export interface LessonChapter {
   id: string;
   title: string;
   summary: string;
+  keyPoints?: string[];
   content: string;
   questions: LessonQuestion[];
 }
@@ -64,6 +65,9 @@ export interface Lesson {
   category: string;
   level: DifficultyLevel;
   courseOverview?: string;
+  coverImage?: string;
+  tags?: string[];
+  source?: string;
   summary: string;
   keyPoints: string[];
   content: string;

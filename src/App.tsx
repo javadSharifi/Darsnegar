@@ -9,6 +9,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  X,
 } from 'lucide-react';
 import { LessonBuilder } from './components/LessonBuilder';
 import { LessonWorkspace } from './components/LessonWorkspace';
@@ -41,6 +42,7 @@ export default function App() {
   const [builderTab, setBuilderTab] = useState<'lesson' | 'quick-question' | 'import'>('lesson');
   const [builderTargetLessonId, setBuilderTargetLessonId] = useState<string>('');
   const [builderTargetChapterId, setBuilderTargetChapterId] = useState<string>('');
+  const [lastImportWarnings, setLastImportWarnings] = useState<string[]>([]);
 
   const reviewCount = useMemo(() => {
     let count = 0;
@@ -229,6 +231,43 @@ export default function App() {
 
       {/* Main Workspace Container */}
       <main className="mx-auto w-full max-w-[1160px] min-w-0 px-4 pt-4 sm:pt-5 sm:px-6 space-y-5">
+        {store.storageQuotaWarning && (
+          <div
+            role="alert"
+            data-testid="storage-quota-warning"
+            className="rounded-2xl border border-[var(--danger)]/30 bg-[var(--danger-tint)] px-4 py-3 text-xs sm:text-sm font-semibold text-[var(--danger)] leading-6"
+          >
+            {store.storageQuotaWarning}
+          </div>
+        )}
+
+        {lastImportWarnings.length > 0 && (
+          <div
+            role="status"
+            data-testid="import-warnings-banner"
+            className="rounded-2xl border border-[var(--peach)]/30 bg-[var(--peach-tint)] px-4 py-3 text-xs text-[var(--peach-ink)] space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-bold">
+                گزارش ورود فایل JSON ({toPersianDigits(lastImportWarnings.length)} هشدار):
+              </p>
+              <button
+                type="button"
+                onClick={() => setLastImportWarnings([])}
+                aria-label="بستن گزارش ورود"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <ul className="list-disc pr-4 space-y-1 leading-6">
+              {lastImportWarnings.map((warn, idx) => (
+                <li key={idx}>{warn}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* Active View */}
         {activeTab === 'lessons' && (
           <LessonWorkspace
@@ -279,8 +318,9 @@ export default function App() {
               setEditingLesson(lesson);
               setBuilderTab('lesson');
             }}
-            onImportLessons={(imported) => {
+            onImportLessons={(imported, warnings) => {
               store.addLessonsBatch(imported);
+              setLastImportWarnings(warnings ?? []);
               setLessonsScreenMode('detail');
               navigateTo('lessons');
             }}

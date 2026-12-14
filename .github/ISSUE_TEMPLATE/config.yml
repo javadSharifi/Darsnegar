@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 🚀 اجرای نسخه آنلاین درس‌نگار
+    url: https://darsnegar-app.pages.dev
+    about: پیش از ثبت گزارش، آخرین نسخه منتشرشده درس‌نگار را امتحان کنید.
+  - name: 🔐 گزارش آسیب‌پذیری امنیتی (محرمانه)
+    url: https://github.com/javadSharifi/Darsnegar/security/advisories/new
+    about: لطفاً مشکلات امنیتی را به‌صورت عمومی ثبت نکنید و از این مسیر محرمانه ارسال کنید.

@@ -1,7 +1,14 @@
 {
-  "name": "react-example",
+  "name": "darsnegar",
+  "description": "درس‌نگار — پلتفرم فارسی مطالعه ساختاریافته درس‌ها، خلاصه‌نویسی، هایلایت چهاررنگ، بانک سوال و آزمون تعاملی (PWA آفلاین-فرست با همگام‌سازی ابری کلادفلر)",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "license": "MIT",
+  "homepage": "https://darsnegar-app.pages.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/javadSharifi/Darsnegar.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",

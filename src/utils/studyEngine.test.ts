@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   buildFlashcardQueue,
   buildLessonFromChapters,
@@ -13,14 +15,19 @@ import {
   getLessonMasteryStats,
   getOptionLetter,
   getQuestionType,
+  MAX_BASE64_IMAGE_BYTES,
+  MAX_IMPORT_JSON_BYTES,
   parseFormattedPersianQuestions,
   parseImportedLessonJson,
   parseImportedQuestionsJson,
+  parseInlineSegments,
   parseLessonContent,
   parseMarkdownFileToLessonParts,
   parseRawTextbookToLessonDraft,
   SAMPLE_LESSON_JSON,
   SAMPLE_QUESTIONS_JSON,
+  sanitizeExternalUrl,
+  sanitizeImageSrc,
   searchLessonsAndQuestions,
   toPersianDigits,
   updateGamificationOnActivity,
@@ -491,11 +498,242 @@ test('SAMPLE_QUESTIONS_JSON and SAMPLE_LESSON_JSON parse cleanly with mixed MCQ 
   assert.equal(lRes.ok, true);
   if (lRes.ok) {
     assert.equal(lRes.lessons.length, 1);
+    assert.equal(lRes.warnings.length, 0);
     const parsedLesson = lRes.lessons[0];
     assert.equal(Boolean(parsedLesson.courseOverview), true);
     assert.equal(parsedLesson.chapters?.length, 1);
+    assert.equal(parsedLesson.keyPoints.length, 2);
     assert.equal(parsedLesson.questions.length, 2);
     assert.equal(getQuestionType(parsedLesson.questions[0]), 'mcq');
     assert.equal(getQuestionType(parsedLesson.questions[1]), 'descriptive');
   }
 });
+
+test('parseLessonContent parses base64 and URL images and ignores unsafe image schemes', () => {
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+  const md = [
+    '## بخش تصویر',
+    'پاراگراف اول قبل از عکس.',
+    `![نمودار رشد کودک](${tinyPng})`,
+    '![تصویر اینترنتی](https://example.com/chart.webp "عنوان اختیاری")',
+    '![ناامن](javascript:alert(1))',
+    '![svg ناامن](data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=)',
+    'پاراگراف بعد از عکس.',
+  ].join('\n\n');
+
+  const blocks = parseLessonContent(md);
+  const images = blocks.filter((b) => b.type === 'image');
+  assert.equal(images.length, 2);
+  assert.equal(images[0]?.alt, 'نمودار رشد کودک');
+  assert.equal(images[0]?.src, tinyPng);
+  assert.equal(images[1]?.alt, 'تصویر اینترنتی');
+  assert.equal(images[1]?.src, 'https://example.com/chart.webp');
+
+  assert.equal(sanitizeImageSrc('javascript:alert(1)'), null);
+  assert.equal(sanitizeImageSrc('data:image/svg+xml;base64,PHN2Zz4='), null);
+  assert.equal(sanitizeImageSrc(tinyPng), tinyPng);
+});
+
+test('parseInlineSegments parses markdown links, bold links, parenthesized URLs, preserves exact highlight offsets, and blocks javascript URLs', () => {
+  const input =
+    'ابتدا [ویدیوی جلسه](https://example.com/v?id=1) و **[ویکی](https://fa.wikipedia.org/wiki/حافظه_(روان‌شناسی))** و **متن بولد** و [خطر](javascript:alert(1)) را ببینید.';
+  const { segments, visibleText } = parseInlineSegments(input);
+
+  // Verify visibleText equals exact concatenation of segments and start/end offsets match
+  let rebuilt = '';
+  for (const seg of segments) {
+    assert.equal(seg.start, rebuilt.length);
+    assert.equal(seg.end, rebuilt.length + seg.visible.length);
+    assert.equal(visibleText.slice(seg.start, seg.end), seg.visible);
+    rebuilt += seg.visible;
+  }
+  assert.equal(rebuilt, visibleText);
+
+  const linkSegs = segments.filter((s) => Boolean(s.href));
+  assert.equal(linkSegs.length, 2);
+  assert.equal(linkSegs[0]?.visible, 'ویدیوی جلسه');
+  assert.equal(linkSegs[0]?.href, 'https://example.com/v?id=1');
+  assert.equal(linkSegs[0]?.bold, false);
+
+  assert.equal(linkSegs[1]?.visible, 'ویکی');
+  assert.equal(linkSegs[1]?.bold, true);
+  assert.equal(linkSegs[1]?.href?.includes('wikipedia.org'), true);
+
+  // Unsafe link is never given an href
+  assert.equal(
+    segments.some((s) => s.href?.startsWith('javascript:')),
+    false
+  );
+  assert.equal(sanitizeExternalUrl('javascript:alert(1)'), null);
+  assert.equal(sanitizeExternalUrl('https://example.com/a'), 'https://example.com/a');
+});
+
+test('parseLessonContent parses RTL markdown tables with escaped pipes and normalized columns', () => {
+  const md = [
+    'پاراگراف قبل جدول',
+    '| مفهوم | تعریف | مثال |',
+    '| --- | :---: | ---: |',
+    '| دلبستگی | پیوند عاطفی | کودک و مادر |',
+    '| عملگر \\| یا | شرط منطقی |',
+    '',
+    'پاراگراف بعد جدول',
+  ].join('\n');
+
+  const blocks = parseLessonContent(md);
+  assert.equal(blocks[0]?.type, 'paragraph');
+  assert.equal(blocks[1]?.type, 'table');
+  assert.deepEqual(blocks[1]?.headers, ['مفهوم', 'تعریف', 'مثال']);
+  assert.deepEqual(blocks[1]?.rows, [
+    ['دلبستگی', 'پیوند عاطفی', 'کودک و مادر'],
+    ['عملگر | یا', 'شرط منطقی', ''],
+  ]);
+  assert.equal(blocks[2]?.type, 'paragraph');
+  assert.equal(blocks[2]?.text, 'پاراگراف بعد جدول');
+});
+
+test('estimateReadingMinutes ignores large base64 image strings', () => {
+  const fakeBase64 = 'A'.repeat(20_000);
+  const md = `سلام دنیا\n\n![توضیح](data:image/png;base64,${fakeBase64})`;
+  assert.equal(estimateReadingMinutes(md), 1);
+});
+
+test('parseImportedLessonJson performs partial recovery for bad lessons, chapters, and questions with Persian warnings', () => {
+  const mixedPayload = JSON.stringify([
+    {
+      // Missing title -> skipped with warning
+      content: 'این درس عنوان ندارد.',
+    },
+    {
+      title: 'درس معتبر با فصل خراب',
+      category: 'علوم شناختی',
+      level: 'unknown-level',
+      source: 'منبع تستی',
+      tags: ['حافظه', 'یادگیری', 'حافظه'],
+      keyPoints: ['نکته کلیدی اول'],
+      chapters: [
+        null,
+        {
+          title: 'فصل خالی',
+          content: '',
+          summary: '',
+          questions: [],
+        },
+        {
+          title: 'فصل سالم',
+          summary: 'خلاصه فصل سالم',
+          content: 'متن فصل سالم با [لینک](https://example.com)',
+          questions: [
+            {
+              questionType: 'mcq',
+              question: 'سوال تستی خراب با یک گزینه',
+              options: ['فقط یک گزینه'],
+              correctOptionIndex: 0,
+            },
+            {
+              questionType: 'descriptive',
+              question: 'سوال تشریحی بدون جواب',
+            },
+            {
+              questionType: 'mcq',
+              question: 'سوال تستی معتبر با ایندکس خارج از بازه',
+              options: ['گزینه الف', 'گزینه ب'],
+              correctOptionIndex: 9,
+              answer: 'پاسخ توضیحی',
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+
+  const res = parseImportedLessonJson(mixedPayload);
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.lessons.length, 1);
+    assert.equal(res.report.skippedLessons, 1);
+    assert.equal(res.report.skippedChapters, 2);
+    assert.equal(res.report.skippedQuestions, 2);
+    assert.equal(res.lessons[0]?.chapters?.length, 1);
+    assert.equal(res.lessons[0]?.questions.length, 1);
+    assert.equal(res.lessons[0]?.questions[0]?.correctOptionIndex, 0);
+    assert.deepEqual(res.lessons[0]?.keyPoints, ['نکته کلیدی اول']);
+    assert.deepEqual(res.lessons[0]?.tags, ['حافظه', 'یادگیری']);
+    assert.equal(res.lessons[0]?.source, 'منبع تستی');
+    assert.equal(res.warnings.length >= 6, true);
+  }
+});
+
+test('parseImportedLessonJson enforces file size cap and strips oversized base64 images with warning', () => {
+  // 1. Oversized file > MAX_IMPORT_JSON_BYTES -> hard error
+  const hugeJson = JSON.stringify({
+    title: 'درس بیش از حد بزرگ',
+    content: 'الف'.repeat(Math.ceil(MAX_IMPORT_JSON_BYTES / 2) + 100),
+  });
+  const rejected = parseImportedLessonJson(hugeJson);
+  assert.equal(rejected.ok, false);
+
+  // 2. Single oversized base64 image > MAX_BASE64_IMAGE_BYTES -> stripped with warning while lesson survives
+  const hugeImg = `data:image/png;base64,${'A'.repeat(MAX_BASE64_IMAGE_BYTES + 200)}`;
+  const withHugeImg = JSON.stringify({
+    title: 'درس با عکس خیلی بزرگ',
+    content: `## تیتر\nمتن سالم درس.\n\n![عکس سنگین](${hugeImg})`,
+  });
+  const partial = parseImportedLessonJson(withHugeImg);
+  assert.equal(partial.ok, true);
+  if (partial.ok) {
+    assert.equal(partial.lessons.length, 1);
+    assert.equal(partial.lessons[0]?.content.includes('data:image/png;base64'), false);
+    assert.equal(partial.lessons[0]?.content.includes('متن سالم درس.'), true);
+    assert.equal(
+      partial.warnings.some((w) => w.includes('سقف مجاز')),
+      true
+    );
+  }
+});
+
+test('docs/sample-lesson.json imports cleanly with zero warnings and renders image (base64 & URL), links, table, code, summary, keyPoints, and questions', () => {
+  const samplePath = path.resolve(process.cwd(), 'docs/sample-lesson.json');
+  const raw = fs.readFileSync(samplePath, 'utf-8');
+  const res = parseImportedLessonJson(raw);
+
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.warnings.length, 0);
+    assert.equal(res.lessons.length, 1);
+
+    const lesson = res.lessons[0];
+    assert.equal(lesson.chapters?.length, 2);
+    assert.equal(lesson.keyPoints.length, 3);
+    assert.equal(lesson.tags?.length, 3);
+    assert.equal(Boolean(lesson.source), true);
+    assert.equal(Boolean(lesson.coverImage), true);
+    assert.equal(lesson.questions.length, 3);
+    assert.equal(lesson.questions.filter((q) => getQuestionType(q) === 'mcq').length, 2);
+    assert.equal(lesson.questions.filter((q) => getQuestionType(q) === 'descriptive').length, 1);
+
+    const ch1Blocks = parseLessonContent(lesson.chapters?.[0]?.content ?? '');
+    assert.equal(
+      ch1Blocks.some((b) => b.type === 'image' && b.src?.startsWith('data:image/png;base64,')),
+      true
+    );
+    assert.equal(
+      ch1Blocks.some((b) => b.type === 'table' && (b.headers?.length ?? 0) === 4),
+      true
+    );
+    assert.equal(ch1Blocks.some((b) => b.type === 'blockquote'), true);
+    assert.equal(ch1Blocks.some((b) => b.type === 'list'), true);
+
+    const ch1Para = ch1Blocks.find((b) => b.type === 'paragraph');
+    const inline = parseInlineSegments(ch1Para?.text ?? '');
+    assert.equal(inline.segments.filter((s) => Boolean(s.href)).length, 2);
+
+    const ch2Blocks = parseLessonContent(lesson.chapters?.[1]?.content ?? '');
+    assert.equal(
+      ch2Blocks.some((b) => b.type === 'image' && b.src?.startsWith('https://')),
+      true
+    );
+    assert.equal(ch2Blocks.some((b) => b.type === 'code' && b.language === 'ts'), true);
+  }
+});
+

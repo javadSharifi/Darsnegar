@@ -1,0 +1,29 @@
+name: ✨ پیشنهاد قابلیت جدید (Feature Request)
+description: پیشنهاد ایده، بهبود تجربه کاربری یا ویژگی جدید برای درس‌نگار
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        از ایده‌ها و پیشنهادهای شما برای بهتر شدن **درس‌نگار** استقبال می‌کنیم!
+  - type: textarea
+    id: problem
+    attributes:
+      label: چه نیازی یا مشکلی را حل می‌کند؟
+      description: توضیح دهید در زمان مطالعه، خلاصه‌نویسی، مرور یا آزمون با چه چالشی روبه‌رو هستید.
+      placeholder: مثلاً هنگام مرور فصل‌های طولانی نیاز دارم که...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: راه‌حل پیشنهادی شما چیست؟
+      description: دقیقاً چه قابلیتی یا تغییری در رابط کاربری مدنظرتان است؟
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: گزینه‌های جایگزین یا جزئیات تکمیلی (اختیاری)
+      description: اگر نمونه مشابه، طرح اولیه یا نکته خاصی در ذهن دارید اینجا اضافه کنید.

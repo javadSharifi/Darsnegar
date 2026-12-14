@@ -99,11 +99,12 @@ function readStorage<T>(key: string, fallback: T): T {
   }
 }
 
-function writeStorage<T>(key: string, value: T): void {
+function writeStorage<T>(key: string, value: T): boolean {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Ignore quota errors cleanly
+    return false;
   }
 }
 
@@ -186,12 +187,33 @@ export function useLearningStore() {
     }
   }, [lessons, activeLessonId]);
 
-  useEffect(() => writeStorage(KEYS.lessons, lessons), [lessons]);
-  useEffect(() => writeStorage(KEYS.progress, progress), [progress]);
-  useEffect(() => writeStorage(KEYS.gamification, gamification), [gamification]);
-  useEffect(() => writeStorage(KEYS.examHistory, examHistory), [examHistory]);
-  useEffect(() => writeStorage(KEYS.settings, settings), [settings]);
-  useEffect(() => writeStorage(KEYS.activeLessonId, activeLessonId), [activeLessonId]);
+  const [storageQuotaWarning, setStorageQuotaWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = writeStorage(KEYS.lessons, lessons);
+    if (!saved) {
+      setStorageQuotaWarning(
+        'حافظه محلی مرورگر (localStorage) پر شده است و آخرین تغییرات ممکن است پس از بستن صفحه ذخیره نشوند. برای آزادسازی فضا، عکس‌های base64 حجیم را با URL اینترنتی جایگزین کنید یا از تنظیمات پشتیبان بگیرید.'
+      );
+    } else {
+      setStorageQuotaWarning(null);
+    }
+  }, [lessons]);
+  useEffect(() => {
+    writeStorage(KEYS.progress, progress);
+  }, [progress]);
+  useEffect(() => {
+    writeStorage(KEYS.gamification, gamification);
+  }, [gamification]);
+  useEffect(() => {
+    writeStorage(KEYS.examHistory, examHistory);
+  }, [examHistory]);
+  useEffect(() => {
+    writeStorage(KEYS.settings, settings);
+  }, [settings]);
+  useEffect(() => {
+    writeStorage(KEYS.activeLessonId, activeLessonId);
+  }, [activeLessonId]);
 
   useEffect(() => {
     return () => {
@@ -1068,5 +1090,6 @@ export function useLearningStore() {
     pushLessonToCloud,
     updateCloudApiUrl,
     testCloudConnection,
+    storageQuotaWarning,
   };
 }

@@ -1,0 +1,75 @@
+{
+  "title": "آشنایی کاربردی با حافظه، یادگیری فعال و مرور فاصله‌دار",
+  "category": "روش مطالعه و یادگیری",
+  "level": "mid",
+  "courseOverview": "درس نمونه رسمی درس‌نگار شامل دو فصل، عکس base64 و اینترنتی، لینک ویدیو، جدول، کد، خلاصه، نکات کلیدی و سوالات تستی و تشریحی.",
+  "source": "کتاب علم یادگیری مؤثر — جزوه کارگاه روش مطالعه",
+  "tags": [
+    "یادگیری فعال",
+    "مرور فاصله‌دار",
+    "حافظه"
+  ],
+  "coverImage": "https://darsnegar-app.pages.dev/pwa-192x192.png",
+  "summary": "این درس سازوکار حافظه کوتاه‌مدت و بلندمدت، اثر بازیابی فعال و طراحی برنامه مرور فاصله‌دار را به‌صورت کاربردی آموزش می‌دهد.",
+  "keyPoints": [
+    "بازیابی فعال (آزمون گرفتن از خود) بسیار مؤثرتر از روخوانی مکرر است.",
+    "مرور فاصله‌دار در بازه‌های ۱، ۳، ۷ و ۲۱ روز منحنی فراموشی ابینگهاوس را مهار می‌کند.",
+    "ترکیب متن، تصویر مفهومی و جدول مقایسه‌ای کدگذاری دوگانه در حافظه ایجاد می‌کند."
+  ],
+  "chapters": [
+    {
+      "title": "فصل اول: سازوکار حافظه و کدگذاری اطلاعات",
+      "summary": "آشنایی با تفاوت حافظه کاری و حافظه بلندمدت و نقش تصویر و جدول در تثبیت مفاهیم.",
+      "keyPoints": [
+        "ظرفیت حافظه کاری محدود است و با تکه‌بندی (Chunking) بهینه می‌شود.",
+        "ارتباط دادن مفهوم جدید با دانش قبلی مسیر بازیابی را تقویت می‌کند."
+      ],
+      "content": "## چرا روخوانی ساده کافی نیست؟\nبسیاری از دانشجویان متن جزوه را چند بار می‌خوانند و دچار **توهم تسلط** می‌شوند؛ در حالی که یادگیری واقعی زمانی رخ می‌دهد که مغز مجبور به **بازیابی فعال** شود. برای درک بهتر، [ویدیوی آموزشی اثر بازیابی فعال](https://www.youtube.com/watch?v=dQw4w9WgXcQ) را ببینید یا به **[مرجع ویکی‌پدیا درباره حافظه](https://fa.wikipedia.org/wiki/حافظه_(روان‌شناسی))** مراجعه کنید.\n\n![نمونه تصویر درون‌خطی با فرمت Base64 برای نمایش آفلاین](data:image/png;base64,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)\n\n### مقایسه روش‌های مطالعه\n\n| روش مطالعه | میزان ماندگاری | زمان مورد نیاز | کاربرد پیشنهادی |\n| --- | --- | --- | --- |\n| روخوانی مکرر | پایین | متوسط | فقط برای آشنایی اولیه |\n| **بازیابی فعال** | بالا | کم تا متوسط | تثبیت مفاهیم امتحانی |\n| مرور فاصله‌دار | بسیار بالا | پخش‌شده در طول ترم | یادگیری بلندمدت |\n\n> پژوهش‌های روان‌شناسی شناختی نشان می‌دهند هر بار بازیابی موفق از حافظه، مسیر عصبی آن مفهوم را قوی‌تر می‌کند.\n\n- پس از پایان هر بخش، کتاب را ببندید و نکات اصلی را از حفظ بنویسید.\n- بخش‌های کلیدی را با هایلایت چهاررنگ علامت‌گذاری کنید تا در مرور بعدی سریع‌تر پیدا شوند.",
+      "questions": [
+        {
+          "questionType": "mcq",
+          "question": "کدام روش مطالعه بیشترین تأثیر را در مهار توهم تسلط و تثبیت بلندمدت دارد؟",
+          "options": [
+            "روخوانی پشت سر هم در یک شب",
+            "بازیابی فعال و آزمون گرفتن از خود",
+            "فقط خط کشیدن زیر تمام جملات کتاب",
+            "تغییر رنگ فونت جزوه"
+          ],
+          "correctOptionIndex": 1,
+          "answer": "بازیابی فعال (Active Recall) مغز را به استخراج اطلاعات از حافظه وادار می‌کند و توهم تسلط را از بین می‌برد.",
+          "level": "junior"
+        },
+        {
+          "questionType": "descriptive",
+          "question": "منظور از «توهم تسلط» در مطالعه چیست و چگونه می‌توان آن را برطرف کرد؟",
+          "answer": "توهم تسلط زمانی رخ می‌دهد که آشنایی ظاهری با متن هنگام روخوانی را با یادگیری واقعی اشتباه می‌گیریم. برای رفع آن باید بدون نگاه کردن به متن، مفاهیم را توضیح دهیم یا به سوالات تستی و تشریحی پاسخ دهیم.",
+          "level": "mid"
+        }
+      ]
+    },
+    {
+      "title": "فصل دوم: طراحی برنامه مرور فاصله‌دار",
+      "summary": "نحوه زمان‌بندی مرورها و استفاده از تصویر اینترنتی و الگوریتم ساده زمان‌بندی مرور.",
+      "keyPoints": [
+        "مرور اول باید ظرف ۲۴ ساعت اول پس از مطالعه انجام شود.",
+        "فاصله هر مرور موفق می‌تواند حدود دو برابر مرور قبلی شود."
+      ],
+      "content": "## الگوی عملی مرور فاصله‌دار\nدر این فصل یک تصویر اینترنتی از آیکون درس‌نگار را به‌عنوان نمونه تصویر URL می‌بینید:\n\n![آیکون رسمی اپلیکیشن درس‌نگار با آدرس اینترنتی](https://darsnegar-app.pages.dev/pwa-192x192.png)\n\n### محاسبه ساده بازه مرور بعدی\n\n```ts\nfunction nextReviewDays(streakCount: number): number {\n  const intervals = [1, 3, 7, 14, 30];\n  return intervals[Math.min(streakCount, intervals.length - 1)];\n}\n```\n\n- مرور اول: ۱ روز پس از یادگیری\n- مرور دوم: ۳ روز بعد\n- مرور سوم: ۷ روز بعد\n- مرور چهارم: ۱۴ تا ۲۱ روز بعد",
+      "questions": [
+        {
+          "questionType": "mcq",
+          "question": "بهترین زمان برای انجام نخستین مرور پس از یادگیری یک مبحث جدید کدام است؟",
+          "options": [
+            "یک ماه بعد",
+            "ظرف ۲۴ ساعت اول",
+            "فقط شب امتحان پایان‌ترم",
+            "سه هفته بعد"
+          ],
+          "correctOptionIndex": 1,
+          "answer": "بیشترین افت در منحنی فراموشی در ۲۴ ساعت اول رخ می‌دهد؛ بنابراین نخستین مرور در روز اول بیشترین بازده را دارد.",
+          "level": "junior"
+        }
+      ]
+    }
+  ]
+}
