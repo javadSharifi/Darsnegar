@@ -2,7 +2,7 @@
   "name": "darsnegar",
   "description": "درس‌نگار — پلتفرم فارسی مطالعه ساختاریافته درس‌ها، خلاصه‌نویسی، هایلایت چهاررنگ، بانک سوال و آزمون تعاملی (PWA آفلاین-فرست با همگام‌سازی ابری کلادفلر)",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "homepage": "https://darsnegar-app.pages.dev",
   "repository": {

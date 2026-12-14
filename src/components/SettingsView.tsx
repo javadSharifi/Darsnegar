@@ -28,6 +28,9 @@ import type {
 } from '../types/learning';
 import { toPersianDigits } from '../utils/studyEngine';
 import { PWAInstallButton } from './PWAInstallButton';
+import packageJson from '../../package.json';
+
+const APP_VERSION = packageJson.version;
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -734,6 +737,14 @@ export function SettingsView({
           </p>
         )}
       </section>
+
+      <footer className="pt-1 pb-4 text-center text-xs text-[var(--muted)]">
+        <span>درس‌نگار — نسخه {toPersianDigits(APP_VERSION)}</span>
+        <span className="mx-1.5" aria-hidden="true">·</span>
+        <span dir="ltr" className="font-mono-code">
+          v{APP_VERSION}
+        </span>
+      </footer>
     </div>
   );
 }
