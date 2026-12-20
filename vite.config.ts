@@ -86,7 +86,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // Dev SW calls import.meta.hot.send() during registration, which throws
+          // SendBeforeConnectError when HMR is disabled (DISABLE_HMR=true).
+          enabled: process.env.DISABLE_HMR !== 'true',
           type: 'module',
         },
       }),

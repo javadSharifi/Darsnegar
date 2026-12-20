@@ -6,7 +6,7 @@ export type AppTab = 'lessons' | 'review' | 'add' | 'search' | 'settings';
 
 export type QuestionType = 'mcq' | 'descriptive';
 
-export type LessonViewMode = 'text' | 'summary' | 'exam';
+export type LessonViewMode = 'text' | 'important' | 'summary' | 'exam';
 
 export type ThemePreference = 'light' | 'dark' | 'auto';
 
@@ -47,6 +47,8 @@ export interface ClassNote {
 
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink';
 
+export type HighlightKind = 'heading' | 'text';
+
 export interface TextHighlight {
   id: string;
   scopeKey: string;
@@ -56,6 +58,7 @@ export interface TextHighlight {
   endOffset: number;
   text: string;
   color: HighlightColor;
+  kind?: HighlightKind;
   createdAt: number;
 }
 

@@ -1776,6 +1776,7 @@ export function parseImportedLessonJson(
             endOffset: h.endOffset,
             text: h.text,
             color: h.color as HighlightColor,
+            kind: h.kind === 'heading' || h.kind === 'text' ? h.kind : undefined,
             createdAt: typeof h.createdAt === 'number' ? h.createdAt : now,
           });
         }

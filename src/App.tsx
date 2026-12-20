@@ -287,6 +287,7 @@ export default function App() {
             onSaveCourseOverview={store.saveCourseOverview}
             onAddHighlights={store.addTextHighlights}
             onUpdateHighlightColor={store.updateTextHighlightColor}
+            onUpdateHighlightKind={store.updateTextHighlightKind}
             onRemoveHighlights={store.removeTextHighlights}
             onRecordExam={store.recordExamAttempt}
             cloudUser={store.cloudUser}

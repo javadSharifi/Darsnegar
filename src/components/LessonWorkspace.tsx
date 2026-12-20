@@ -12,6 +12,7 @@ import {
   FileText,
   FileUp,
   GraduationCap,
+  Highlighter,
   ListTree,
   NotebookPen,
   Pencil,
@@ -29,6 +30,7 @@ import type {
   ExamAttempt,
   FontSizePreference,
   HighlightColor,
+  HighlightKind,
   Lesson,
   LessonViewMode,
   TextHighlight,
@@ -43,6 +45,8 @@ import {
   sanitizeImageSrc,
   toPersianDigits,
 } from '../utils/studyEngine';
+import { getLessonImportantCount, type EnrichedHighlight } from '../utils/highlights';
+import { ImportantHighlightsPanel } from './ImportantHighlightsPanel';
 import { LessonContentRenderer } from './LessonContentRenderer';
 import { LessonExamPanel } from './LessonExamPanel';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
@@ -70,6 +74,7 @@ interface LessonWorkspaceProps {
   onSaveCourseOverview: (lessonId: string, courseOverview: string) => void;
   onAddHighlights: (lessonId: string, highlights: TextHighlight[]) => void;
   onUpdateHighlightColor: (lessonId: string, highlightId: string, color: HighlightColor) => void;
+  onUpdateHighlightKind: (lessonId: string, highlightId: string, kind: HighlightKind) => void;
   onRemoveHighlights: (lessonId: string, highlightIds: string[]) => void;
   onRecordExam: (attempt: ExamAttempt) => void;
   cloudUser: CloudUser | null;
@@ -97,6 +102,7 @@ export function LessonWorkspace({
   onSaveCourseOverview,
   onAddHighlights,
   onUpdateHighlightColor,
+  onUpdateHighlightKind,
   onRemoveHighlights,
   onRecordExam,
   cloudUser,
@@ -113,6 +119,7 @@ export function LessonWorkspace({
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteTarget>(null);
   const [copiedScope, setCopiedScope] = useState<'all' | 'lesson' | null>(null);
   const [activeHeadingId, setActiveHeadingId] = useState<string>('');
+  const [pendingJumpHighlightId, setPendingJumpHighlightId] = useState<string | null>(null);
   const [cloudNotice, setCloudNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   // General Course Overview Textarea State (midterm dates, instructor notes, syllabus...)
@@ -274,6 +281,42 @@ export function LessonWorkspace({
     () => (activeLesson ? getLessonMasteryStats(activeLesson, progress) : null),
     [activeLesson, progress]
   );
+
+  const importantCount = useMemo(
+    () => (activeLesson ? getLessonImportantCount(activeLesson, selectedChapterId) : 0),
+    [activeLesson, selectedChapterId]
+  );
+
+  // Scroll & pulse target highlight when jumping from "چیزهای مهم" back to the lesson text
+  useEffect(() => {
+    if (!pendingJumpHighlightId || viewMode !== 'text') return;
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-highlight-id="${CSS.escape(pendingJumpHighlightId)}"]`
+      );
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.remove('darsnegar-mark-pulse');
+        void el.offsetWidth;
+        el.classList.add('darsnegar-mark-pulse');
+        window.setTimeout(() => el.classList.remove('darsnegar-mark-pulse'), 1600);
+      }
+      setPendingJumpHighlightId(null);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [pendingJumpHighlightId, viewMode, selectedChapterId]);
+
+  const handleJumpToHighlight = (hl: EnrichedHighlight) => {
+    if (hl.scopeType === 'chapter' && hl.chapterId && selectedChapterId !== 'all' && selectedChapterId !== hl.chapterId) {
+      setSelectedChapterId(hl.chapterId);
+    } else if (hl.scopeType === 'lesson' && selectedChapterId !== 'all') {
+      setSelectedChapterId('all');
+    } else if (hl.scopeType === 'note' && hl.chapterId && selectedChapterId !== 'all' && selectedChapterId !== hl.chapterId) {
+      setSelectedChapterId(hl.chapterId);
+    }
+    setViewMode('text');
+    setPendingJumpHighlightId(hl.id);
+  };
 
   const openLessonDetail = (lessonId: string, targetMode: LessonViewMode = 'text') => {
     onSelectLesson(lessonId);
@@ -621,6 +664,7 @@ export function LessonWorkspace({
                 const stats = getLessonMasteryStats(lesson, progress);
                 const chCount = lesson.chapters?.length ?? 0;
                 const notesCount = lesson.classNotes?.length ?? 0;
+                const hlCount = lesson.highlights?.length ?? 0;
                 const readingMins = estimateReadingMinutes(lesson.content);
                 const topicHeadings = extractLessonHeadings(lesson.content).slice(0, 2);
 
@@ -688,6 +732,14 @@ export function LessonWorkspace({
                             <>
                               <span className="font-semibold text-[var(--purple-ink)]">
                                 {toPersianDigits(notesCount)} جزوه
+                              </span>
+                              <span aria-hidden="true">·</span>
+                            </>
+                          )}
+                          {hlCount > 0 && (
+                            <>
+                              <span className="font-semibold text-[var(--peach-ink)]">
+                                {toPersianDigits(hlCount)} مهم
                               </span>
                               <span aria-hidden="true">·</span>
                             </>
@@ -953,11 +1005,11 @@ export function LessonWorkspace({
           </div>
         )}
 
-        {/* 3-Mode Segmented Control: Text & Notes | Summary | Exam & Questions */}
+        {/* 4-Mode Segmented Control: Text & Notes | Important Highlights | Summary | Exam & Questions */}
         <div
           role="tablist"
           aria-label="بخش‌های درس"
-          className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[var(--sunk)] p-1.5"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl bg-[var(--sunk)] p-1.5"
         >
           <button
             type="button"
@@ -972,6 +1024,25 @@ export function LessonWorkspace({
           >
             <BookOpen className="h-4 w-4 shrink-0" />
             <span>متن درس و جزوه</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            data-testid="lesson-important-tab"
+            aria-selected={viewMode === 'important'}
+            onClick={() => setViewMode('important')}
+            className={`flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-2 sm:px-3 py-2.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+              viewMode === 'important'
+                ? 'bg-[var(--glass-strong)] text-[var(--peach-ink)] shadow-sm'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            <Highlighter className="h-4 w-4 shrink-0" />
+            <span>
+              چیزهای مهم
+              {importantCount > 0 ? ` (${toPersianDigits(importantCount)})` : ''}
+            </span>
           </button>
 
           <button
@@ -1113,6 +1184,9 @@ export function LessonWorkspace({
                 onAddHighlights={(items) => onAddHighlights(activeLesson.id, items)}
                 onUpdateHighlightColor={(hlId, color) =>
                   onUpdateHighlightColor(activeLesson.id, hlId, color)
+                }
+                onUpdateHighlightKind={(hlId, kind) =>
+                  onUpdateHighlightKind(activeLesson.id, hlId, kind)
                 }
                 onRemoveHighlights={(ids) => onRemoveHighlights(activeLesson.id, ids)}
               />
@@ -1337,6 +1411,16 @@ export function LessonWorkspace({
                           content={note.content}
                           fontSize={fontSize}
                           headingIdPrefix={`note-${note.id}`}
+                          scopeKey={`note:${note.id}`}
+                          highlights={activeLesson.highlights ?? []}
+                          onAddHighlights={(items) => onAddHighlights(activeLesson.id, items)}
+                          onUpdateHighlightColor={(hlId, color) =>
+                            onUpdateHighlightColor(activeLesson.id, hlId, color)
+                          }
+                          onUpdateHighlightKind={(hlId, kind) =>
+                            onUpdateHighlightKind(activeLesson.id, hlId, kind)
+                          }
+                          onRemoveHighlights={(ids) => onRemoveHighlights(activeLesson.id, ids)}
                         />
                       </article>
                     );
@@ -1420,6 +1504,17 @@ export function LessonWorkspace({
                 <div className="space-y-2">
                   <button
                     type="button"
+                    onClick={() => setViewMode('important')}
+                    className="btn-secondary-glass w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    <Highlighter className="h-3.5 w-3.5 text-[var(--peach-ink)]" />
+                    <span>
+                      چیزهای مهم
+                      {importantCount > 0 ? ` (${toPersianDigits(importantCount)})` : ''}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => openNewNoteComposer(true)}
                     className="btn-secondary-glass w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
                   >
@@ -1441,7 +1536,21 @@ export function LessonWorkspace({
         </div>
       )}
 
-      {/* Mode 2: Lesson Summary */}
+      {/* Mode 2: Important Highlights ("چیزهای مهم") */}
+      {viewMode === 'important' && (
+        <ImportantHighlightsPanel
+          lesson={activeLesson}
+          selectedChapterId={selectedChapterId}
+          selectedChapterTitle={activeChapter?.title}
+          onUpdateHighlightColor={onUpdateHighlightColor}
+          onUpdateHighlightKind={onUpdateHighlightKind}
+          onRemoveHighlights={onRemoveHighlights}
+          onJumpToHighlight={handleJumpToHighlight}
+          onGoToLessonText={() => setViewMode('text')}
+        />
+      )}
+
+      {/* Mode 3: Lesson Summary */}
       {viewMode === 'summary' && (
         <section className="glass-card-strong p-6 sm:p-8 space-y-6">
           <div className="max-w-[72ch] mx-auto space-y-5">

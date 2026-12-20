@@ -7,6 +7,7 @@ import type {
   ExamAttempt,
   GamificationStats,
   HighlightColor,
+  HighlightKind,
   Lesson,
   LessonQuestion,
   QuestionProgressState,
@@ -923,6 +924,25 @@ export function useLearningStore() {
     [scheduleCloudPush]
   );
 
+  const updateTextHighlightKind = useCallback(
+    (lessonId: string, highlightId: string, kind: HighlightKind) => {
+      setLessons((prev) =>
+        prev.map((lesson) => {
+          if (lesson.id !== lessonId) return lesson;
+          const existing = lesson.highlights ?? [];
+          if (!existing.some((h) => h.id === highlightId)) return lesson;
+          return {
+            ...lesson,
+            highlights: existing.map((h) => (h.id === highlightId ? { ...h, kind } : h)),
+            updatedAt: Date.now(),
+          };
+        })
+      );
+      scheduleCloudPush({ lessonId });
+    },
+    [scheduleCloudPush]
+  );
+
   const removeTextHighlights = useCallback(
     (lessonId: string, highlightIds: string[]) => {
       if (highlightIds.length === 0) return;
@@ -1063,6 +1083,7 @@ export function useLearningStore() {
     saveCourseOverview,
     addTextHighlights,
     updateTextHighlightColor,
+    updateTextHighlightKind,
     removeTextHighlights,
     markQuestionState,
     markManyQuestionsState,

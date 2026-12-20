@@ -1,8 +1,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, Highlighter, Trash2 } from 'lucide-react';
-import type { FontSizePreference, HighlightColor, TextHighlight } from '../types/learning';
+import { Check, Copy, Heading, Highlighter, Trash2, Type } from 'lucide-react';
+import type {
+  FontSizePreference,
+  HighlightColor,
+  HighlightKind,
+  TextHighlight,
+} from '../types/learning';
 import { parseInlineSegments, parseLessonContent } from '../utils/studyEngine';
+import { HIGHLIGHT_COLORS } from '../utils/highlights';
 
 interface LessonContentRendererProps {
   content: string;
@@ -12,6 +18,7 @@ interface LessonContentRendererProps {
   highlights?: TextHighlight[];
   onAddHighlights?: (highlights: TextHighlight[]) => void;
   onUpdateHighlightColor?: (highlightId: string, color: HighlightColor) => void;
+  onUpdateHighlightKind?: (highlightId: string, kind: HighlightKind) => void;
   onRemoveHighlights?: (highlightIds: string[]) => void;
 }
 
@@ -21,6 +28,7 @@ interface HighlightDraft {
   startOffset: number;
   endOffset: number;
   text: string;
+  detectedKind: HighlightKind;
 }
 
 interface FloatingToolbarState {
@@ -31,15 +39,11 @@ interface FloatingToolbarState {
   placement: 'above' | 'below';
   drafts: HighlightDraft[];
   overlappingIds: string[];
+  selectedKind: HighlightKind;
   activeMark?: TextHighlight;
 }
 
-const HIGHLIGHT_SWATCHES: { color: HighlightColor; label: string; dotClass: string }[] = [
-  { color: 'yellow', label: 'هایلایت زرد', dotClass: 'bg-amber-400' },
-  { color: 'green', label: 'هایلایت سبز', dotClass: 'bg-emerald-400' },
-  { color: 'blue', label: 'هایلایت آبی', dotClass: 'bg-sky-400' },
-  { color: 'pink', label: 'هایلایت صورتی', dotClass: 'bg-pink-400' },
-];
+const HIGHLIGHT_SWATCHES = HIGHLIGHT_COLORS;
 
 
 function resolveBlockHighlights(
@@ -125,6 +129,7 @@ function renderInlineFormatting(
                   key={`m-${segIdx}-${hl.id}-${hlIdx}`}
                   data-highlight-id={hl.id}
                   data-highlight-color={hl.color}
+                  data-highlight-kind={hl.kind}
                   onClick={(e) => {
                     if (!onClickHighlight) return;
                     const sel = window.getSelection();
@@ -134,7 +139,9 @@ function renderInlineFormatting(
                     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                     onClickHighlight(hl, rect);
                   }}
-                  className={`darsnegar-mark darsnegar-mark-${hl.color}`}
+                  className={`darsnegar-mark darsnegar-mark-${hl.color}${
+                    hl.kind === 'heading' ? ' darsnegar-mark-heading' : ''
+                  }`}
                 >
                   {sliceText}
                 </mark>
@@ -220,12 +227,12 @@ function getToolbarCoords(rect: DOMRect): {
 } {
   const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
   const anchorX = rect.left + rect.width / 2;
-  const halfMargin = 128;
+  const halfMargin = 220;
   const clampedLeft =
     viewportW > halfMargin * 2
       ? Math.min(Math.max(anchorX, halfMargin), viewportW - halfMargin)
       : viewportW / 2;
-  const arrowOffset = Math.max(-90, Math.min(90, anchorX - clampedLeft));
+  const arrowOffset = Math.max(-160, Math.min(160, anchorX - clampedLeft));
   const placeAbove = rect.top > 72;
   const top = placeAbove ? rect.top - 10 : rect.bottom + 10;
   return {
@@ -244,6 +251,7 @@ export function LessonContentRenderer({
   highlights = [],
   onAddHighlights,
   onUpdateHighlightColor,
+  onUpdateHighlightKind,
   onRemoveHighlights,
 }: LessonContentRendererProps) {
   const blocks = useMemo(() => parseLessonContent(content), [content]);
@@ -324,6 +332,8 @@ export function LessonContentRenderer({
       const blockIndex = Number(blockEl.dataset.hlBlock);
       const rawItem = blockEl.dataset.hlItem;
       const itemIndex = rawItem !== undefined ? Number(rawItem) : undefined;
+      const detectedKind: HighlightKind =
+        blockEl.dataset.hlKind === 'heading' ? 'heading' : 'text';
 
       drafts.push({
         blockIndex,
@@ -331,6 +341,7 @@ export function LessonContentRenderer({
         startOffset,
         endOffset,
         text: slice,
+        detectedKind,
       });
     });
 
@@ -358,12 +369,17 @@ export function LessonContentRenderer({
       )
     );
 
+    const selectedKind: HighlightKind = drafts.every((d) => d.detectedKind === 'heading')
+      ? 'heading'
+      : 'text';
+
     const coords = getToolbarCoords(rect);
     setToolbar({
       mode: 'selection',
       ...coords,
       drafts,
       overlappingIds,
+      selectedKind,
     });
   }, [canHighlight, scopedHighlights]);
 
@@ -448,12 +464,27 @@ export function LessonContentRenderer({
       endOffset: d.endOffset,
       text: d.text,
       color,
+      kind: toolbar.selectedKind,
       createdAt: now,
     }));
 
     onAddHighlights(created);
     window.getSelection()?.removeAllRanges();
     setToolbar(null);
+  };
+
+  const handleToggleToolbarKind = (nextKind: HighlightKind) => {
+    if (!toolbar) return;
+    if (toolbar.mode === 'mark' && toolbar.activeMark) {
+      onUpdateHighlightKind?.(toolbar.activeMark.id, nextKind);
+      setToolbar({
+        ...toolbar,
+        selectedKind: nextKind,
+        activeMark: { ...toolbar.activeMark, kind: nextKind },
+      });
+      return;
+    }
+    setToolbar({ ...toolbar, selectedKind: nextKind });
   };
 
   const handleDeleteHighlight = () => {
@@ -473,16 +504,23 @@ export function LessonContentRenderer({
   const handleClickExistingMark = useCallback(
     (hl: TextHighlight, rect: DOMRect) => {
       if (!canHighlight) return;
+      const inferredKind: HighlightKind =
+        hl.kind === 'heading' || hl.kind === 'text'
+          ? hl.kind
+          : hl.itemIndex === undefined && blocks[hl.blockIndex]?.type === 'heading'
+            ? 'heading'
+            : 'text';
       const coords = getToolbarCoords(rect);
       setToolbar({
         mode: 'mark',
         ...coords,
         drafts: [],
         overlappingIds: [hl.id],
+        selectedKind: inferredKind,
         activeMark: hl,
       });
     },
-    [canHighlight]
+    [canHighlight, blocks]
   );
 
   if (blocks.length === 0) {
@@ -520,10 +558,12 @@ export function LessonContentRenderer({
                 className="h-2 w-2 rounded-full bg-[var(--blue)] shrink-0"
                 aria-hidden="true"
               />
-              <span data-hl-block={index}>
+              <span data-hl-block={index} data-hl-kind="heading">
                 {renderInlineFormatting(
                   block.text ?? '',
-                  hlForHeading,
+                  hlForHeading.map((h) =>
+                    h.kind ? h : { ...h, kind: 'heading' as const }
+                  ),
                   canHighlight ? handleClickExistingMark : undefined
                 )}
               </span>
@@ -722,13 +762,53 @@ export function LessonContentRenderer({
             }}
             className="z-[70] pointer-events-auto"
           >
-            <div className="relative flex items-center gap-1.5 rounded-full border border-[var(--glass-border)] bg-[var(--nav-puck)] px-2.5 py-1.5 shadow-[0_12px_28px_-8px_var(--sh)] backdrop-blur-xl animate-[puck-pop_180ms_cubic-bezier(0.16,1,0.3,1)]">
+            <div className="relative flex flex-wrap sm:flex-nowrap items-center justify-center gap-1.5 w-max max-w-[calc(100vw-24px)] rounded-2xl sm:rounded-full border border-[var(--glass-border)] bg-[var(--nav-puck)] px-2.5 py-1.5 shadow-[0_12px_28px_-8px_var(--sh)] backdrop-blur-xl animate-[puck-pop_180ms_cubic-bezier(0.16,1,0.3,1)]">
+              {/* Heading vs Body Text mode toggle */}
+              <div
+                role="group"
+                aria-label="نوع هایلایت"
+                className="flex items-center rounded-full bg-[var(--sunk)] p-0.5"
+              >
+                <button
+                  type="button"
+                  data-testid="highlight-kind-heading-btn"
+                  aria-pressed={toolbar.selectedKind === 'heading'}
+                  onClick={() => handleToggleToolbarKind('heading')}
+                  title="ثبت به عنوان سرتیتر مهم"
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    toolbar.selectedKind === 'heading'
+                      ? 'bg-[var(--ink-strong)] text-[var(--bg)] shadow-xs'
+                      : 'text-[var(--muted)] hover:text-[var(--ink-strong)]'
+                  }`}
+                >
+                  <Heading className="h-3 w-3" />
+                  <span>سرتیتر</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="highlight-kind-text-btn"
+                  aria-pressed={toolbar.selectedKind === 'text'}
+                  onClick={() => handleToggleToolbarKind('text')}
+                  title="ثبت به عنوان متن مهم"
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    toolbar.selectedKind === 'text'
+                      ? 'bg-[var(--ink-strong)] text-[var(--bg)] shadow-xs'
+                      : 'text-[var(--muted)] hover:text-[var(--ink-strong)]'
+                  }`}
+                >
+                  <Type className="h-3 w-3" />
+                  <span>متن</span>
+                </button>
+              </div>
+
+              <span className="h-4 w-px bg-[var(--line-2)]" aria-hidden="true" />
+
               {toolbar.mode === 'selection' && (
                 <button
                   type="button"
                   data-testid="highlight-selection-btn"
                   onClick={() => handleApplyHighlight('yellow')}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--blue-tint)] px-3 py-1 text-xs font-bold text-[var(--blue-ink)] hover:bg-[var(--blue)] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--blue-tint)] px-2.5 py-1 text-xs font-bold text-[var(--blue-ink)] hover:bg-[var(--blue)] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Highlighter className="h-3.5 w-3.5" />
                   <span>هایلایت</span>
@@ -743,6 +823,7 @@ export function LessonContentRenderer({
                     <button
                       key={swatch.color}
                       type="button"
+                      data-testid={`highlight-color-${swatch.color}-btn`}
                       aria-label={swatch.label}
                       title={swatch.label}
                       onClick={() => handleApplyHighlight(swatch.color)}

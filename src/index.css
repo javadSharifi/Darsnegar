@@ -392,3 +392,114 @@ body::after {
   color: #fce7f3;
 }
 
+.darsnegar-mark-heading {
+  font-weight: 800;
+  border-radius: 7px;
+  padding: 0.08em 0.28em;
+  border-bottom: 2px solid currentColor;
+  border-bottom-color: rgba(40, 44, 90, 0.24);
+}
+
+:root[data-theme='dark'] .darsnegar-mark-heading {
+  border-bottom-color: rgba(255, 255, 255, 0.34);
+}
+
+/* Brief pulse when jumping from Important Highlights back to lesson text */
+.darsnegar-mark-pulse {
+  animation: hl-jump-pulse 1.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes hl-jump-pulse {
+  0%,
+  20% {
+    box-shadow: 0 0 0 4px rgba(62, 99, 221, 0.38);
+    filter: brightness(0.92);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(62, 99, 221, 0);
+    filter: brightness(1);
+  }
+}
+
+/* Important Highlights ("چیزهای مهم") heading banners vs text excerpts */
+.imp-heading-yellow {
+  border-right-color: #d97706;
+  background-color: rgba(250, 204, 21, 0.16);
+}
+.imp-heading-green {
+  border-right-color: #059669;
+  background-color: rgba(52, 211, 153, 0.14);
+}
+.imp-heading-blue {
+  border-right-color: #2563eb;
+  background-color: rgba(96, 165, 250, 0.15);
+}
+.imp-heading-pink {
+  border-right-color: #db2777;
+  background-color: rgba(244, 114, 182, 0.14);
+}
+
+:root[data-theme='dark'] .imp-heading-yellow {
+  border-right-color: #fbbf24;
+  background-color: rgba(250, 204, 21, 0.14);
+}
+:root[data-theme='dark'] .imp-heading-green {
+  border-right-color: #34d399;
+  background-color: rgba(52, 211, 153, 0.13);
+}
+:root[data-theme='dark'] .imp-heading-blue {
+  border-right-color: #60a5fa;
+  background-color: rgba(96, 165, 250, 0.15);
+}
+:root[data-theme='dark'] .imp-heading-pink {
+  border-right-color: #f472b6;
+  background-color: rgba(244, 114, 182, 0.14);
+}
+
+.imp-badge-yellow {
+  background-color: rgba(217, 119, 6, 0.15);
+  color: #92400e;
+}
+.imp-badge-green {
+  background-color: rgba(5, 150, 105, 0.15);
+  color: #065f46;
+}
+.imp-badge-blue {
+  background-color: rgba(37, 99, 235, 0.15);
+  color: #1e40af;
+}
+.imp-badge-pink {
+  background-color: rgba(219, 39, 119, 0.15);
+  color: #9d174d;
+}
+
+:root[data-theme='dark'] .imp-badge-yellow {
+  background-color: rgba(251, 191, 36, 0.2);
+  color: #fde68a;
+}
+:root[data-theme='dark'] .imp-badge-green {
+  background-color: rgba(52, 211, 153, 0.2);
+  color: #a7f3d0;
+}
+:root[data-theme='dark'] .imp-badge-blue {
+  background-color: rgba(96, 165, 250, 0.22);
+  color: #bfdbfe;
+}
+:root[data-theme='dark'] .imp-badge-pink {
+  background-color: rgba(244, 114, 182, 0.2);
+  color: #fbcfe8;
+}
+
+.imp-text-accent-yellow {
+  border-right-color: rgba(217, 119, 6, 0.55);
+}
+.imp-text-accent-green {
+  border-right-color: rgba(5, 150, 105, 0.55);
+}
+.imp-text-accent-blue {
+  border-right-color: rgba(37, 99, 235, 0.55);
+}
+.imp-text-accent-pink {
+  border-right-color: rgba(219, 39, 119, 0.55);
+}
+
