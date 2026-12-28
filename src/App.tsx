@@ -289,6 +289,7 @@ export default function App() {
             onUpdateHighlightColor={store.updateTextHighlightColor}
             onUpdateHighlightKind={store.updateTextHighlightKind}
             onRemoveHighlights={store.removeTextHighlights}
+            onUpdateContent={store.updateLessonScopeContent}
             onRecordExam={store.recordExamAttempt}
             cloudUser={store.cloudUser}
             cloudSyncing={store.cloudSyncing}

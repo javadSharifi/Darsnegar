@@ -357,6 +357,8 @@ export interface ContentBlock {
   alt?: string;
   headers?: string[];
   rows?: string[][];
+  startLine?: number;
+  endLine?: number;
 }
 
 export interface InlineSegment {
@@ -593,6 +595,7 @@ export function parseLessonContent(raw: string): ContentBlock[] {
     }
 
     if (trimmed.startsWith('```')) {
+      const startLine = i;
       const language = trimmed.slice(3).trim() || 'text';
       const codeLines: string[] = [];
       i += 1;
@@ -604,6 +607,8 @@ export function parseLessonContent(raw: string): ContentBlock[] {
         type: 'code',
         language,
         text: codeLines.join('\n'),
+        startLine,
+        endLine: Math.min(i, lines.length - 1),
       });
       i += 1;
       continue;
@@ -613,6 +618,8 @@ export function parseLessonContent(raw: string): ContentBlock[] {
       blocks.push({
         type: 'heading',
         text: trimmed.replace(/^#{1,3}\s+/, ''),
+        startLine: i,
+        endLine: i,
       });
       i += 1;
       continue;
@@ -624,12 +631,15 @@ export function parseLessonContent(raw: string): ContentBlock[] {
         type: 'image',
         alt: imageMatch.alt,
         src: imageMatch.src,
+        startLine: i,
+        endLine: i,
       });
       i += 1;
       continue;
     }
 
     if (isTableStart(lines, i)) {
+      const startLine = i;
       const headers = splitMarkdownTableRow(lines[i]);
       const rows: string[][] = [];
       i += 2; // Skip header and separator rows
@@ -655,11 +665,14 @@ export function parseLessonContent(raw: string): ContentBlock[] {
         type: 'table',
         headers,
         rows,
+        startLine,
+        endLine: i - 1,
       });
       continue;
     }
 
     if (trimmed.startsWith('> ')) {
+      const startLine = i;
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith('> ')) {
         quoteLines.push(lines[i].trim().slice(2).trim());
@@ -668,11 +681,14 @@ export function parseLessonContent(raw: string): ContentBlock[] {
       blocks.push({
         type: 'blockquote',
         text: quoteLines.join('\n'),
+        startLine,
+        endLine: i - 1,
       });
       continue;
     }
 
     if (trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ')) {
+      const startLine = i;
       const items: string[] = [];
       while (
         i < lines.length &&
@@ -683,17 +699,18 @@ export function parseLessonContent(raw: string): ContentBlock[] {
         items.push(lines[i].trim().slice(2).trim());
         i += 1;
       }
-      blocks.push({ type: 'list', items });
+      blocks.push({ type: 'list', items, startLine, endLine: i - 1 });
       continue;
     }
 
+    const startLine = i;
     const paraLines: string[] = [];
     while (i < lines.length && !isBlockBoundaryLine(lines, i)) {
       paraLines.push(lines[i].trim());
       i += 1;
     }
     if (paraLines.length > 0) {
-      blocks.push({ type: 'paragraph', text: paraLines.join(' ') });
+      blocks.push({ type: 'paragraph', text: paraLines.join(' '), startLine, endLine: i - 1 });
     } else {
       // Safety advance if an unrecognized boundary line didn't match above
       i += 1;

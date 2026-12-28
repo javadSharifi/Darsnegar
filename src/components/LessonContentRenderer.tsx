@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, Heading, Highlighter, Trash2, Type } from 'lucide-react';
+import { Check, Copy, Heading, Highlighter, Pencil, RotateCcw, Trash2, Type, X } from 'lucide-react';
 import type {
   FontSizePreference,
   HighlightColor,
@@ -8,6 +8,14 @@ import type {
   TextHighlight,
 } from '../types/learning';
 import { parseInlineSegments, parseLessonContent } from '../utils/studyEngine';
+import {
+  getBlockLineRange,
+  reconcileHighlightsAfterEdit,
+  removeSelectedDraftsFromContent,
+  replaceLines,
+  type BlockLineRange,
+  type SelectionEditDraft,
+} from '../utils/contentBlocks';
 import { HIGHLIGHT_COLORS } from '../utils/highlights';
 
 interface LessonContentRendererProps {
@@ -20,6 +28,7 @@ interface LessonContentRendererProps {
   onUpdateHighlightColor?: (highlightId: string, color: HighlightColor) => void;
   onUpdateHighlightKind?: (highlightId: string, kind: HighlightKind) => void;
   onRemoveHighlights?: (highlightIds: string[]) => void;
+  onChangeContent?: (nextContent: string, nextHighlights?: TextHighlight[]) => void;
 }
 
 interface HighlightDraft {
@@ -38,9 +47,21 @@ interface FloatingToolbarState {
   arrowOffset: number;
   placement: 'above' | 'below';
   drafts: HighlightDraft[];
+  editDrafts: SelectionEditDraft[];
   overlappingIds: string[];
   selectedKind: HighlightKind;
   activeMark?: TextHighlight;
+}
+
+interface InlineEditState extends BlockLineRange {
+  draftText: string;
+  initialSelectionText: string;
+}
+
+interface UndoDeleteState {
+  prevContent: string;
+  prevHighlights: TextHighlight[];
+  label: string;
 }
 
 const HIGHLIGHT_SWATCHES = HIGHLIGHT_COLORS;
@@ -227,12 +248,12 @@ function getToolbarCoords(rect: DOMRect): {
 } {
   const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
   const anchorX = rect.left + rect.width / 2;
-  const halfMargin = 220;
+  const halfMargin = 260;
   const clampedLeft =
     viewportW > halfMargin * 2
       ? Math.min(Math.max(anchorX, halfMargin), viewportW - halfMargin)
       : viewportW / 2;
-  const arrowOffset = Math.max(-160, Math.min(160, anchorX - clampedLeft));
+  const arrowOffset = Math.max(-200, Math.min(200, anchorX - clampedLeft));
   const placeAbove = rect.top > 72;
   const top = placeAbove ? rect.top - 10 : rect.bottom + 10;
   return {
@@ -253,12 +274,20 @@ export function LessonContentRenderer({
   onUpdateHighlightColor,
   onUpdateHighlightKind,
   onRemoveHighlights,
+  onChangeContent,
 }: LessonContentRendererProps) {
   const blocks = useMemo(() => parseLessonContent(content), [content]);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [toolbar, setToolbar] = useState<FloatingToolbarState | null>(null);
+  const [editing, setEditing] = useState<InlineEditState | null>(null);
+  const [undoState, setUndoState] = useState<UndoDeleteState | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const editorTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const editingInitRef = useRef<string | null>(null);
   const canHighlight = Boolean(onAddHighlights);
+  const canEdit = Boolean(onChangeContent);
+  const hasSelectionTools = canHighlight || canEdit;
 
   const scopedHighlights = useMemo(
     () => highlights.filter((h) => h.scopeKey === scopeKey),
@@ -282,10 +311,49 @@ export function LessonContentRenderer({
     }
   };
 
+  const showUndoToast = useCallback((prevContent: string, prevHighlights: TextHighlight[], label: string) => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    setUndoState({ prevContent, prevHighlights, label });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoState(null);
+      undoTimerRef.current = null;
+    }, 7000);
+  }, []);
+
+  const dismissUndoToast = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setUndoState(null);
+  }, []);
+
+  const handleUndoDelete = useCallback(() => {
+    if (!undoState || !onChangeContent) return;
+    onChangeContent(undoState.prevContent, undoState.prevHighlights);
+    dismissUndoToast();
+  }, [undoState, onChangeContent, dismissUndoToast]);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+    };
+  }, []);
+
   const evaluateSelection = useCallback(() => {
-    if (!canHighlight) return;
+    if (!hasSelectionTools || editing) return;
     const container = containerRef.current;
     if (!container) return;
+
+    const activeEl = document.activeElement;
+    if (activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT')) {
+      setToolbar((prev) => (prev?.mode === 'selection' ? null : prev));
+      return;
+    }
 
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
@@ -299,53 +367,70 @@ export function LessonContentRenderer({
       return;
     }
 
-    const blockEls = container.querySelectorAll<HTMLElement>('[data-hl-block]');
-    const drafts: HighlightDraft[] = [];
+    const extractDrafts = (selector: string) => {
+      const els = container.querySelectorAll<HTMLElement>(selector);
+      const collected: HighlightDraft[] = [];
 
-    blockEls.forEach((blockEl) => {
-      if (!range.intersectsNode(blockEl)) return;
+      els.forEach((blockEl) => {
+        if (!range.intersectsNode(blockEl)) return;
 
-      const fullText = blockEl.textContent ?? '';
-      if (!fullText) return;
+        const fullText = blockEl.textContent ?? '';
+        if (!fullText) return;
 
-      let startOffset = 0;
-      if (blockEl.contains(range.startContainer)) {
-        const preStart = document.createRange();
-        preStart.selectNodeContents(blockEl);
-        preStart.setEnd(range.startContainer, range.startOffset);
-        startOffset = preStart.cloneContents().textContent?.length ?? 0;
-      }
+        let startOffset = 0;
+        if (blockEl.contains(range.startContainer)) {
+          const preStart = document.createRange();
+          preStart.selectNodeContents(blockEl);
+          preStart.setEnd(range.startContainer, range.startOffset);
+          startOffset = preStart.cloneContents().textContent?.length ?? 0;
+        }
 
-      let endOffset = fullText.length;
-      if (blockEl.contains(range.endContainer)) {
-        const preEnd = document.createRange();
-        preEnd.selectNodeContents(blockEl);
-        preEnd.setEnd(range.endContainer, range.endOffset);
-        endOffset = preEnd.cloneContents().textContent?.length ?? 0;
-      }
+        let endOffset = fullText.length;
+        if (blockEl.contains(range.endContainer)) {
+          const preEnd = document.createRange();
+          preEnd.selectNodeContents(blockEl);
+          preEnd.setEnd(range.endContainer, range.endOffset);
+          endOffset = preEnd.cloneContents().textContent?.length ?? 0;
+        }
 
-      if (endOffset <= startOffset) return;
+        if (endOffset <= startOffset) return;
 
-      const slice = fullText.slice(startOffset, endOffset);
-      if (!slice.trim()) return;
+        const slice = fullText.slice(startOffset, endOffset);
+        if (!slice.trim()) return;
 
-      const blockIndex = Number(blockEl.dataset.hlBlock);
-      const rawItem = blockEl.dataset.hlItem;
-      const itemIndex = rawItem !== undefined ? Number(rawItem) : undefined;
-      const detectedKind: HighlightKind =
-        blockEl.dataset.hlKind === 'heading' ? 'heading' : 'text';
+        const rawBlock = blockEl.dataset.hlBlock ?? blockEl.dataset.editBlock;
+        if (rawBlock === undefined) return;
+        const blockIndex = Number(rawBlock);
+        const rawItem = blockEl.dataset.hlItem;
+        const itemIndex = rawItem !== undefined ? Number(rawItem) : undefined;
+        const detectedKind: HighlightKind =
+          blockEl.dataset.hlKind === 'heading' ? 'heading' : 'text';
 
-      drafts.push({
-        blockIndex,
-        itemIndex,
-        startOffset,
-        endOffset,
-        text: slice,
-        detectedKind,
+        collected.push({
+          blockIndex,
+          itemIndex,
+          startOffset,
+          endOffset,
+          text: slice,
+          detectedKind,
+        });
       });
-    });
 
-    if (drafts.length === 0) {
+      return collected;
+    };
+
+    const drafts = canHighlight ? extractDrafts('[data-hl-block]') : [];
+    const editDrafts: SelectionEditDraft[] = canEdit
+      ? extractDrafts('[data-hl-block], [data-edit-block]').map((d) => ({
+          blockIndex: d.blockIndex,
+          itemIndex: d.itemIndex,
+          startOffset: d.startOffset,
+          endOffset: d.endOffset,
+          text: d.text,
+        }))
+      : [];
+
+    if (drafts.length === 0 && editDrafts.length === 0) {
       setToolbar((prev) => (prev?.mode === 'selection' ? null : prev));
       return;
     }
@@ -369,26 +454,60 @@ export function LessonContentRenderer({
       )
     );
 
-    const selectedKind: HighlightKind = drafts.every((d) => d.detectedKind === 'heading')
-      ? 'heading'
-      : 'text';
+    const selectedKind: HighlightKind =
+      drafts.length > 0 && drafts.every((d) => d.detectedKind === 'heading')
+        ? 'heading'
+        : 'text';
 
     const coords = getToolbarCoords(rect);
     setToolbar({
       mode: 'selection',
       ...coords,
       drafts,
+      editDrafts,
       overlappingIds,
       selectedKind,
     });
-  }, [canHighlight, scopedHighlights]);
+  }, [hasSelectionTools, canHighlight, canEdit, editing, scopedHighlights]);
 
   useEffect(() => {
     setToolbar(null);
   }, [content, scopeKey]);
 
   useEffect(() => {
-    if (!canHighlight) return;
+    setEditing(null);
+    dismissUndoToast();
+  }, [scopeKey, dismissUndoToast]);
+
+  useEffect(() => {
+    if (!editing) {
+      editingInitRef.current = null;
+      return;
+    }
+    const key = `${scopeKey}:${editing.startLine}:${editing.endLine}`;
+    if (editingInitRef.current === key) return;
+    editingInitRef.current = key;
+
+    const el = editorTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(el.scrollHeight, 88)}px`;
+    el.focus();
+
+    const needle = editing.initialSelectionText.trim();
+    if (needle.length >= 2) {
+      const idx = editing.draftText.indexOf(needle);
+      if (idx !== -1) {
+        el.setSelectionRange(idx, idx + needle.length);
+        return;
+      }
+    }
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+  }, [editing, scopeKey]);
+
+  useEffect(() => {
+    if (!hasSelectionTools) return;
 
     let selectionTimer: number | null = null;
     const handleSelectionChange = () => {
@@ -441,7 +560,7 @@ export function LessonContentRenderer({
       document.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('scroll', handleScroll, { capture: true });
     };
-  }, [canHighlight, evaluateSelection]);
+  }, [hasSelectionTools, evaluateSelection]);
 
   const handleApplyHighlight = (color: HighlightColor) => {
     if (!toolbar) return;
@@ -501,9 +620,85 @@ export function LessonContentRenderer({
     }
   };
 
+  const handleStartInlineEdit = () => {
+    if (!toolbar || !canEdit || toolbar.editDrafts.length === 0) return;
+    const indices = toolbar.editDrafts.map((d) => d.blockIndex);
+    const range = getBlockLineRange(content, Math.min(...indices), Math.max(...indices));
+    if (!range) return;
+
+    const initialSelectionText =
+      toolbar.editDrafts.length === 1 ? toolbar.editDrafts[0].text : '';
+
+    window.getSelection()?.removeAllRanges();
+    setToolbar(null);
+    setEditing({
+      ...range,
+      draftText: range.rawText,
+      initialSelectionText,
+    });
+  };
+
+  const handleSaveInlineEdit = () => {
+    if (!editing || !onChangeContent) return;
+    const nextContent = replaceLines(content, editing.startLine, editing.endLine, editing.draftText);
+    const isDeleted = editing.draftText.trim() === '';
+    if (nextContent !== content) {
+      const nextHighlights = reconcileHighlightsAfterEdit(
+        highlights,
+        scopeKey,
+        content,
+        nextContent,
+        editing.startBlockIndex,
+        editing.endBlockIndex
+      );
+      if (isDeleted) {
+        showUndoToast(content, highlights, 'بخش انتخاب‌شده حذف شد.');
+      }
+      onChangeContent(nextContent, nextHighlights);
+    }
+    setEditing(null);
+  };
+
+  const handleDeleteEditingBlock = () => {
+    if (!editing || !onChangeContent) return;
+    const nextContent = replaceLines(content, editing.startLine, editing.endLine, '');
+    if (nextContent !== content) {
+      const nextHighlights = reconcileHighlightsAfterEdit(
+        highlights,
+        scopeKey,
+        content,
+        nextContent,
+        editing.startBlockIndex,
+        editing.endBlockIndex
+      );
+      showUndoToast(content, highlights, 'بخش انتخاب‌شده حذف شد.');
+      onChangeContent(nextContent, nextHighlights);
+    }
+    setEditing(null);
+  };
+
+  const handleDeleteSelectedText = () => {
+    if (!toolbar || !onChangeContent || toolbar.editDrafts.length === 0) return;
+    const res = removeSelectedDraftsFromContent(content, toolbar.editDrafts);
+    window.getSelection()?.removeAllRanges();
+    setToolbar(null);
+    if (!res.changed || res.nextContent === content) return;
+
+    const nextHighlights = reconcileHighlightsAfterEdit(
+      highlights,
+      scopeKey,
+      content,
+      res.nextContent,
+      res.startBlockIndex,
+      res.endBlockIndex
+    );
+    showUndoToast(content, highlights, 'متن انتخاب‌شده حذف شد.');
+    onChangeContent(res.nextContent, nextHighlights);
+  };
+
   const handleClickExistingMark = useCallback(
     (hl: TextHighlight, rect: DOMRect) => {
-      if (!canHighlight) return;
+      if (!canHighlight || editing) return;
       const inferredKind: HighlightKind =
         hl.kind === 'heading' || hl.kind === 'text'
           ? hl.kind
@@ -515,13 +710,97 @@ export function LessonContentRenderer({
         mode: 'mark',
         ...coords,
         drafts: [],
+        editDrafts: [],
         overlappingIds: [hl.id],
         selectedKind: inferredKind,
         activeMark: hl,
       });
     },
-    [canHighlight, blocks]
+    [canHighlight, blocks, editing]
   );
+
+  const renderInlineEditor = (headingId?: string) => {
+    if (!editing) return null;
+    const isCodeBlock = editing.blockType === 'code';
+    const isMultiBlock = editing.endBlockIndex > editing.startBlockIndex;
+    return (
+      <div
+        key={`inline-editor-${editing.startLine}`}
+        id={headingId}
+        data-testid="inline-content-editor"
+        className="scroll-mt-6 rounded-2xl border border-[var(--blue)]/55 bg-[var(--sunk)] p-3.5 sm:p-4 space-y-3 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-bold text-[var(--blue-ink)]">
+            <Pencil className="h-3.5 w-3.5" />
+            <span>{isMultiBlock ? 'ویرایش بخش‌های انتخاب‌شده' : 'ویرایش بخش انتخاب‌شده'}</span>
+          </span>
+          <span className="hidden sm:inline text-[11px] text-[var(--muted)]">
+            Ctrl+Enter برای ذخیره · Esc برای انصراف
+          </span>
+        </div>
+
+        <textarea
+          ref={editorTextareaRef}
+          data-testid="inline-content-textarea"
+          dir={isCodeBlock ? 'ltr' : 'rtl'}
+          rows={3}
+          value={editing.draftText}
+          onChange={(e) => {
+            const el = e.currentTarget;
+            el.style.height = 'auto';
+            el.style.height = `${Math.max(el.scrollHeight, 88)}px`;
+            setEditing({ ...editing, draftText: el.value });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setEditing(null);
+            } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault();
+              handleSaveInlineEdit();
+            }
+          }}
+          className={`glass-field w-full p-3.5 resize-y focus:outline-none ${
+            isCodeBlock ? 'font-mono-code text-[13px] leading-6' : proseSizeClass
+          }`}
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="inline-editor-save-btn"
+              onClick={handleSaveInlineEdit}
+              className="btn-primary-glass inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>ذخیره</span>
+            </button>
+            <button
+              type="button"
+              data-testid="inline-editor-cancel-btn"
+              onClick={() => setEditing(null)}
+              className="btn-secondary-glass inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>انصراف</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            data-testid="inline-editor-delete-btn"
+            onClick={handleDeleteEditingBlock}
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--danger-tint)] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>حذف این بخش</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   if (blocks.length === 0) {
     return (
@@ -545,6 +824,9 @@ export function LessonContentRenderer({
         if (block.type === 'heading') {
           const headingId = `${headingIdPrefix}-${headingCounter}`;
           headingCounter += 1;
+          if (editing && index >= editing.startBlockIndex && index <= editing.endBlockIndex) {
+            return index === editing.startBlockIndex ? renderInlineEditor(headingId) : null;
+          }
           const hlForHeading = scopedHighlights.filter(
             (h) => h.blockIndex === index && h.itemIndex === undefined
           );
@@ -571,6 +853,10 @@ export function LessonContentRenderer({
           );
         }
 
+        if (editing && index >= editing.startBlockIndex && index <= editing.endBlockIndex) {
+          return index === editing.startBlockIndex ? renderInlineEditor() : null;
+        }
+
         if (block.type === 'code') {
           const isCopied = copiedIndex === index;
           return (
@@ -592,7 +878,7 @@ export function LessonContentRenderer({
                 </button>
               </div>
               <pre className="overflow-x-auto p-4 text-[13px] leading-6 font-mono-code">
-                <code>{block.text}</code>
+                <code data-edit-block={index}>{block.text}</code>
               </pre>
             </div>
           );
@@ -741,16 +1027,16 @@ export function LessonContentRenderer({
         );
       })}
 
-      {/* Floating Highlight Popover Above Selection (Portaled to body so backdrop-filter parents never shift fixed coords) */}
+      {/* Floating Selection Popover Above Selection (Portaled to body so backdrop-filter parents never shift fixed coords) */}
       {toolbar &&
-        canHighlight &&
+        hasSelectionTools &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
             data-highlight-toolbar
             data-testid="selection-highlight-toolbar"
             role="toolbar"
-            aria-label="ابزار هایلایت متن"
+            aria-label="ابزار ویرایش و هایلایت متن"
             onMouseDown={(e) => e.preventDefault()}
             onPointerDown={(e) => e.stopPropagation()}
             style={{
@@ -763,95 +1049,128 @@ export function LessonContentRenderer({
             className="z-[70] pointer-events-auto"
           >
             <div className="relative flex flex-wrap sm:flex-nowrap items-center justify-center gap-1.5 w-max max-w-[calc(100vw-24px)] rounded-2xl sm:rounded-full border border-[var(--glass-border)] bg-[var(--nav-puck)] px-2.5 py-1.5 shadow-[0_12px_28px_-8px_var(--sh)] backdrop-blur-xl animate-[puck-pop_180ms_cubic-bezier(0.16,1,0.3,1)]">
-              {/* Heading vs Body Text mode toggle */}
-              <div
-                role="group"
-                aria-label="نوع هایلایت"
-                className="flex items-center rounded-full bg-[var(--sunk)] p-0.5"
-              >
-                <button
-                  type="button"
-                  data-testid="highlight-kind-heading-btn"
-                  aria-pressed={toolbar.selectedKind === 'heading'}
-                  onClick={() => handleToggleToolbarKind('heading')}
-                  title="ثبت به عنوان سرتیتر مهم"
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    toolbar.selectedKind === 'heading'
-                      ? 'bg-[var(--ink-strong)] text-[var(--bg)] shadow-xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink-strong)]'
-                  }`}
-                >
-                  <Heading className="h-3 w-3" />
-                  <span>سرتیتر</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="highlight-kind-text-btn"
-                  aria-pressed={toolbar.selectedKind === 'text'}
-                  onClick={() => handleToggleToolbarKind('text')}
-                  title="ثبت به عنوان متن مهم"
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    toolbar.selectedKind === 'text'
-                      ? 'bg-[var(--ink-strong)] text-[var(--bg)] shadow-xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink-strong)]'
-                  }`}
-                >
-                  <Type className="h-3 w-3" />
-                  <span>متن</span>
-                </button>
-              </div>
+              {canHighlight && (toolbar.mode === 'mark' || toolbar.drafts.length > 0) && (
+                <>
+                  {/* Heading vs Body Text mode toggle */}
+                  <div
+                    role="group"
+                    aria-label="نوع هایلایت"
+                    className="flex items-center rounded-full bg-[var(--sunk)] p-0.5"
+                  >
+                    <button
+                      type="button"
+                      data-testid="highlight-kind-heading-btn"
+                      aria-pressed={toolbar.selectedKind === 'heading'}
+                      onClick={() => handleToggleToolbarKind('heading')}
+                      title="ثبت به عنوان سرتیتر مهم"
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        toolbar.selectedKind === 'heading'
+                          ? 'bg-[var(--ink-strong)] text-[var(--bg)] shadow-xs'
+                          : 'text-[var(--muted)] hover:text-[var(--ink-strong)]'
+                      }`}
+                    >
+                      <Heading className="h-3 w-3" />
+                      <span>سرتیتر</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="highlight-kind-text-btn"
+                      aria-pressed={toolbar.selectedKind === 'text'}
+                      onClick={() => handleToggleToolbarKind('text')}
+                      title="ثبت به عنوان متن مهم"
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        toolbar.selectedKind === 'text'
+                          ? 'bg-[var(--ink-strong)] text-[var(--bg)] shadow-xs'
+                          : 'text-[var(--muted)] hover:text-[var(--ink-strong)]'
+                      }`}
+                    >
+                      <Type className="h-3 w-3" />
+                      <span>متن</span>
+                    </button>
+                  </div>
 
-              <span className="h-4 w-px bg-[var(--line-2)]" aria-hidden="true" />
+                  <span className="h-4 w-px bg-[var(--line-2)]" aria-hidden="true" />
 
-              {toolbar.mode === 'selection' && (
-                <button
-                  type="button"
-                  data-testid="highlight-selection-btn"
-                  onClick={() => handleApplyHighlight('yellow')}
-                  className="inline-flex items-center gap-1 rounded-full bg-[var(--blue-tint)] px-2.5 py-1 text-xs font-bold text-[var(--blue-ink)] hover:bg-[var(--blue)] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Highlighter className="h-3.5 w-3.5" />
-                  <span>هایلایت</span>
-                </button>
+                  {toolbar.mode === 'selection' && (
+                    <button
+                      type="button"
+                      data-testid="highlight-selection-btn"
+                      onClick={() => handleApplyHighlight('yellow')}
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--blue-tint)] px-2.5 py-1 text-xs font-bold text-[var(--blue-ink)] hover:bg-[var(--blue)] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Highlighter className="h-3.5 w-3.5" />
+                      <span>هایلایت</span>
+                    </button>
+                  )}
+
+                  <div className="flex items-center gap-1 px-0.5">
+                    {HIGHLIGHT_SWATCHES.map((swatch) => {
+                      const isActiveColor =
+                        toolbar.mode === 'mark' && toolbar.activeMark?.color === swatch.color;
+                      return (
+                        <button
+                          key={swatch.color}
+                          type="button"
+                          data-testid={`highlight-color-${swatch.color}-btn`}
+                          aria-label={swatch.label}
+                          title={swatch.label}
+                          onClick={() => handleApplyHighlight(swatch.color)}
+                          className={`h-5 w-5 rounded-full ${swatch.dotClass} border border-black/15 dark:border-white/25 transition-transform hover:scale-110 cursor-pointer ${
+                            isActiveColor ? 'ring-2 ring-[var(--ink-strong)] ring-offset-1' : ''
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  {(toolbar.mode === 'mark' || toolbar.overlappingIds.length > 0) &&
+                    onRemoveHighlights && (
+                      <>
+                        <span className="h-4 w-px bg-[var(--line-2)]" aria-hidden="true" />
+                        <button
+                          type="button"
+                          data-testid="remove-highlight-btn"
+                          onClick={handleDeleteHighlight}
+                          aria-label="حذف هایلایت"
+                          title="حذف هایلایت"
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--danger-tint)] transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>{toolbar.mode === 'selection' && canEdit ? 'لغو هایلایت' : 'حذف'}</span>
+                        </button>
+                      </>
+                    )}
+                </>
               )}
 
-              <div className="flex items-center gap-1 px-0.5">
-                {HIGHLIGHT_SWATCHES.map((swatch) => {
-                  const isActiveColor =
-                    toolbar.mode === 'mark' && toolbar.activeMark?.color === swatch.color;
-                  return (
-                    <button
-                      key={swatch.color}
-                      type="button"
-                      data-testid={`highlight-color-${swatch.color}-btn`}
-                      aria-label={swatch.label}
-                      title={swatch.label}
-                      onClick={() => handleApplyHighlight(swatch.color)}
-                      className={`h-5 w-5 rounded-full ${swatch.dotClass} border border-black/15 dark:border-white/25 transition-transform hover:scale-110 cursor-pointer ${
-                        isActiveColor ? 'ring-2 ring-[var(--ink-strong)] ring-offset-1' : ''
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-
-              {(toolbar.mode === 'mark' || toolbar.overlappingIds.length > 0) &&
-                onRemoveHighlights && (
-                  <>
+              {toolbar.mode === 'selection' && canEdit && toolbar.editDrafts.length > 0 && (
+                <>
+                  {canHighlight && toolbar.drafts.length > 0 && (
                     <span className="h-4 w-px bg-[var(--line-2)]" aria-hidden="true" />
-                    <button
-                      type="button"
-                      data-testid="remove-highlight-btn"
-                      onClick={handleDeleteHighlight}
-                      aria-label="حذف هایلایت"
-                      title="حذف هایلایت"
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--danger-tint)] transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>حذف</span>
-                    </button>
-                  </>
-                )}
+                  )}
+                  <button
+                    type="button"
+                    data-testid="edit-selection-btn"
+                    onClick={handleStartInlineEdit}
+                    title="ویرایش این بخش در همین محیط"
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--sunk)] px-2.5 py-1 text-xs font-bold text-[var(--ink-strong)] hover:bg-[var(--blue-tint)] hover:text-[var(--blue-ink)] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>ویرایش</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="delete-selection-text-btn"
+                    onClick={handleDeleteSelectedText}
+                    aria-label="حذف متن انتخاب‌شده"
+                    title="حذف متن انتخاب‌شده"
+                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--danger-tint)] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>حذف متن</span>
+                  </button>
+                </>
+              )}
 
               <span
                 aria-hidden="true"
@@ -865,6 +1184,39 @@ export function LessonContentRenderer({
                 }`}
               />
             </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Undo toast after inline text/block deletion */}
+      {undoState &&
+        canEdit &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="content-undo-toast"
+            className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[75] flex items-center gap-3 rounded-full border border-[var(--glass-border)] bg-[var(--nav-puck)] px-4 py-2 text-xs font-semibold text-[var(--ink-strong)] shadow-[0_14px_30px_-8px_var(--sh)] backdrop-blur-xl animate-[puck-pop_180ms_cubic-bezier(0.16,1,0.3,1)]"
+          >
+            <span className="whitespace-nowrap">{undoState.label}</span>
+            <button
+              type="button"
+              data-testid="content-undo-btn"
+              onClick={handleUndoDelete}
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--blue-tint)] px-3 py-1 font-bold text-[var(--blue-ink)] hover:bg-[var(--blue)] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>بازگردانی</span>
+            </button>
+            <button
+              type="button"
+              onClick={dismissUndoToast}
+              aria-label="بستن اعلان"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--sunk)] hover:text-[var(--ink-strong)] cursor-pointer shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>,
           document.body
         )}

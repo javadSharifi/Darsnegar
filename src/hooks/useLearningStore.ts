@@ -39,6 +39,7 @@ import {
 } from '../services/cloudflareApi';
 import type { ReconnectSyncStatus } from '../components/OfflineStatusBanner';
 import { mergeFullCloudPayload } from '../utils/cloudMerge';
+import { applyLessonScopedContentUpdate } from '../utils/contentBlocks';
 import {
   EMPTY_OFFLINE_QUEUE,
   enqueueOfflineChange,
@@ -965,6 +966,25 @@ export function useLearningStore() {
     [scheduleCloudPush]
   );
 
+  const updateLessonScopeContent = useCallback(
+    (
+      lessonId: string,
+      scopeKey: string,
+      nextContent: string,
+      nextHighlights?: TextHighlight[]
+    ) => {
+      setLessons((prev) =>
+        prev.map((lesson) =>
+          lesson.id === lessonId
+            ? applyLessonScopedContentUpdate(lesson, scopeKey, nextContent, nextHighlights)
+            : lesson
+        )
+      );
+      scheduleCloudPush({ lessonId });
+    },
+    [scheduleCloudPush]
+  );
+
   const markQuestionState = useCallback(
     (questionId: string, state: QuestionProgressState, xpDelta: number = 0) => {
       setProgress((prev) => ({
@@ -1085,6 +1105,7 @@ export function useLearningStore() {
     updateTextHighlightColor,
     updateTextHighlightKind,
     removeTextHighlights,
+    updateLessonScopeContent,
     markQuestionState,
     markManyQuestionsState,
     recordExamAttempt,

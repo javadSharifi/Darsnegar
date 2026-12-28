@@ -76,6 +76,12 @@ interface LessonWorkspaceProps {
   onUpdateHighlightColor: (lessonId: string, highlightId: string, color: HighlightColor) => void;
   onUpdateHighlightKind: (lessonId: string, highlightId: string, kind: HighlightKind) => void;
   onRemoveHighlights: (lessonId: string, highlightIds: string[]) => void;
+  onUpdateContent: (
+    lessonId: string,
+    scopeKey: string,
+    nextContent: string,
+    nextHighlights?: TextHighlight[]
+  ) => void;
   onRecordExam: (attempt: ExamAttempt) => void;
   cloudUser: CloudUser | null;
   cloudSyncing: boolean;
@@ -104,6 +110,7 @@ export function LessonWorkspace({
   onUpdateHighlightColor,
   onUpdateHighlightKind,
   onRemoveHighlights,
+  onUpdateContent,
   onRecordExam,
   cloudUser,
   cloudSyncing,
@@ -1189,6 +1196,14 @@ export function LessonWorkspace({
                   onUpdateHighlightKind(activeLesson.id, hlId, kind)
                 }
                 onRemoveHighlights={(ids) => onRemoveHighlights(activeLesson.id, ids)}
+                onChangeContent={(nextContent, nextHighlights) =>
+                  onUpdateContent(
+                    activeLesson.id,
+                    activeChapter ? `chapter:${activeChapter.id}` : 'lesson',
+                    nextContent,
+                    nextHighlights
+                  )
+                }
               />
             </div>
 
@@ -1421,6 +1436,14 @@ export function LessonWorkspace({
                             onUpdateHighlightKind(activeLesson.id, hlId, kind)
                           }
                           onRemoveHighlights={(ids) => onRemoveHighlights(activeLesson.id, ids)}
+                          onChangeContent={(nextContent, nextHighlights) =>
+                            onUpdateContent(
+                              activeLesson.id,
+                              `note:${note.id}`,
+                              nextContent,
+                              nextHighlights
+                            )
+                          }
                         />
                       </article>
                     );
